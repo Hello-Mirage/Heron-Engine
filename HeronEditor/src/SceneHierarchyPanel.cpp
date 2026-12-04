@@ -1,6 +1,8 @@
 #include "SceneHierarchyPanel.h"
+#include "EditorStyle.h"
 #include <Heron/Scene/Components.h>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
 #include <QMenu>
 #include <QAction>
 #include <QDropEvent>
@@ -82,8 +84,76 @@ SceneHierarchyPanel::SceneHierarchyPanel(QWidget* parent)
     };
 
     m_TreeWidget = treeWidget;
-    setWidget(m_TreeWidget);
+    m_TreeWidget->setIndentation(16);
+    m_TreeWidget->setUniformRowHeights(true);
 
+    QWidget* container = new QWidget(this);
+    QVBoxLayout* layout = new QVBoxLayout(container);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+
+    QWidget* topBar = new QWidget(container);
+    topBar->setStyleSheet("background-color: #1A1D24; border-bottom: 1px solid #262B36;");
+    QHBoxLayout* topLayout = new QHBoxLayout(topBar);
+    topLayout->setContentsMargins(6, 6, 6, 6);
+    topLayout->setSpacing(4);
+
+    m_SearchEdit = new QLineEdit(topBar);
+    m_SearchEdit->setPlaceholderText("Filter entities...");
+    m_SearchEdit->setClearButtonEnabled(true);
+
+    m_AddBtn = new QToolButton(topBar);
+    m_AddBtn->setIcon(EditorStyle::Icons::Add());
+    m_AddBtn->setToolTip("Create Entity");
+    m_AddBtn->setPopupMode(QToolButton::InstantPopup);
+    m_AddBtn->setFixedSize(26, 26);
+
+    QMenu* createMenu = new QMenu(m_AddBtn);
+    connect(createMenu->addAction("Empty Entity"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        m_Context->CreateEntity("Empty Entity");
+        UpdateHierarchy();
+    });
+    connect(createMenu->addAction("Cube"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("Cube");
+        ent.AddComponent<Heron::MeshComponent>().Type = Heron::PrimitiveType::Cube;
+        UpdateHierarchy();
+    });
+    connect(createMenu->addAction("Plane"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("Plane");
+        ent.AddComponent<Heron::MeshComponent>().Type = Heron::PrimitiveType::Plane;
+        UpdateHierarchy();
+    });
+    connect(createMenu->addAction("Sphere"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("Sphere");
+        ent.AddComponent<Heron::MeshComponent>().Type = Heron::PrimitiveType::Sphere;
+        UpdateHierarchy();
+    });
+    connect(createMenu->addAction("Camera"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("Camera");
+        ent.AddComponent<Heron::CameraComponent>();
+        UpdateHierarchy();
+    });
+    connect(createMenu->addAction("Point Light"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("Point Light");
+        ent.AddComponent<Heron::LightComponent>();
+        UpdateHierarchy();
+    });
+    m_AddBtn->setMenu(createMenu);
+
+    topLayout->addWidget(m_SearchEdit, 1);
+    topLayout->addWidget(m_AddBtn);
+
+    layout->addWidget(topBar);
+    layout->addWidget(m_TreeWidget, 1);
+    setWidget(container);
+
+    connect(m_SearchEdit, &QLineEdit::textChanged, this, &SceneHierarchyPanel::ApplyFilter);
     connect(m_TreeWidget, &QTreeWidget::itemSelectionChanged, this, &SceneHierarchyPanel::OnSelectionChanged);
     connect(m_TreeWidget, &QTreeWidget::customContextMenuRequested, this, &SceneHierarchyPanel::ShowContextMenu);
 }
@@ -165,6 +235,33 @@ void SceneHierarchyPanel::UpdateHierarchy()
     }
     
     m_TreeWidget->expandAll();
+    if (m_SearchEdit && !m_SearchEdit->text().isEmpty()) {
+        ApplyFilter(m_SearchEdit->text());
+    }
+}
+
+void SceneHierarchyPanel::ApplyFilter(const QString& text)
+{
+    QString filter = text.trimmed();
+    std::function<bool(QTreeWidgetItem*)> filterItem = [&](QTreeWidgetItem* item) -> bool {
+        bool selfMatches = filter.isEmpty() || item->text(0).contains(filter, Qt::CaseInsensitive);
+        bool childMatches = false;
+        for (int i = 0; i < item->childCount(); ++i) {
+            if (filterItem(item->child(i))) {
+                childMatches = true;
+            }
+        }
+        bool visible = selfMatches || childMatches;
+        item->setHidden(!visible);
+        if (visible && !filter.isEmpty()) {
+            item->setExpanded(true);
+        }
+        return visible;
+    };
+
+    for (int i = 0; i < m_TreeWidget->topLevelItemCount(); ++i) {
+        filterItem(m_TreeWidget->topLevelItem(i));
+    }
 }
 
 void SceneHierarchyPanel::OnSelectionChanged()

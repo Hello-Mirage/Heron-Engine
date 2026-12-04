@@ -20,7 +20,7 @@ set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "Disable yaml-cpp tools" FORCE)
 add_subdirectory(vendor/yaml-cpp)
 
 # === Vulkan Setup ===
-set(VULKAN_SDK_PATH "D:/vulkansdk")
+set(VULKAN_SDK_PATH "D:/vulkan")
 set(VULKAN_INCLUDE_DIR "${VULKAN_SDK_PATH}/Include")
 set(VULKAN_LIB "${VULKAN_SDK_PATH}/Lib/vulkan-1.lib")
 
@@ -44,7 +44,8 @@ add_library(Heron SHARED ${HERON_SOURCES} ${IMGUI_SOURCES})
 target_compile_definitions(Heron PUBLIC HRN_PLATFORM_WINDOWS GLAD_API_CALL_EXPORT)
 target_compile_definitions(Heron PRIVATE IMGUI_IMPL_OPENGL_LOADER_GLAD GLAD_API_CALL_EXPORT_BUILD ENTT_API_EXPORT)
 target_compile_definitions(Heron INTERFACE ENTT_API_IMPORT)
-target_compile_options(Heron PUBLIC /utf-8)
+target_compile_options(Heron PUBLIC $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_link_options(Heron PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Wl,--export-all-symbols>)
 
 target_include_directories(Heron
     PUBLIC

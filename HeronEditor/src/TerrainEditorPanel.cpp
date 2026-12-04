@@ -1,6 +1,7 @@
 #include "TerrainEditorPanel.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
 #include <QFormLayout>
@@ -11,17 +12,21 @@ TerrainEditorPanel::TerrainEditorPanel(QWidget* parent)
 {
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
     mainLayout->setAlignment(Qt::AlignTop);
+    mainLayout->setContentsMargins(8, 8, 8, 12);
+    mainLayout->setSpacing(8);
 
-    // --- Tools Group ---
-    QGroupBox* toolsGroup = new QGroupBox("Sculpting Tools", this);
-    QVBoxLayout* toolsLayout = new QVBoxLayout(toolsGroup);
+    // --- Tools Group (2x2 Sculpting Brush Grid) ---
+    QGroupBox* toolsGroup = new QGroupBox("Sculpting Brushes", this);
+    QGridLayout* toolsLayout = new QGridLayout(toolsGroup);
+    toolsLayout->setContentsMargins(8, 12, 8, 8);
+    toolsLayout->setSpacing(6);
 
     m_ToolGroup = new QButtonGroup(this);
     m_ToolGroup->setExclusive(true);
 
-    m_RaiseBtn = new QPushButton("Raise Height");
+    m_RaiseBtn = new QPushButton("Raise");
     m_RaiseBtn->setCheckable(true);
-    m_LowerBtn = new QPushButton("Lower Height");
+    m_LowerBtn = new QPushButton("Lower");
     m_LowerBtn->setCheckable(true);
     m_FlattenBtn = new QPushButton("Flatten");
     m_FlattenBtn->setCheckable(true);
@@ -35,16 +40,18 @@ TerrainEditorPanel::TerrainEditorPanel(QWidget* parent)
 
     m_RaiseBtn->setChecked(true); // Default
 
-    toolsLayout->addWidget(m_RaiseBtn);
-    toolsLayout->addWidget(m_LowerBtn);
-    toolsLayout->addWidget(m_FlattenBtn);
-    toolsLayout->addWidget(m_SmoothBtn);
+    toolsLayout->addWidget(m_RaiseBtn, 0, 0);
+    toolsLayout->addWidget(m_LowerBtn, 0, 1);
+    toolsLayout->addWidget(m_FlattenBtn, 1, 0);
+    toolsLayout->addWidget(m_SmoothBtn, 1, 1);
 
     mainLayout->addWidget(toolsGroup);
 
     // --- Brush Properties Group ---
-    QGroupBox* brushGroup = new QGroupBox("Brush Properties", this);
+    QGroupBox* brushGroup = new QGroupBox("Brush Settings", this);
     QFormLayout* brushLayout = new QFormLayout(brushGroup);
+    brushLayout->setContentsMargins(8, 12, 8, 8);
+    brushLayout->setSpacing(8);
 
     // Brush Size
     QHBoxLayout* sizeLayout = new QHBoxLayout();
@@ -88,8 +95,8 @@ TerrainEditorPanel::TerrainEditorPanel(QWidget* parent)
     mainLayout->addWidget(brushGroup);
     
     // --- Exit Button ---
-    m_ExitBtn = new QPushButton("Exit Terrain Editor", this);
-    m_ExitBtn->setStyleSheet("background-color: #a33b3b; color: white; font-weight: bold; padding: 5px;");
+    m_ExitBtn = new QPushButton("Close Terrain Sculptor", this);
+    m_ExitBtn->setProperty("variant", "danger");
     connect(m_ExitBtn, &QPushButton::clicked, this, &TerrainEditorPanel::ExitRequested);
     mainLayout->addWidget(m_ExitBtn);
     

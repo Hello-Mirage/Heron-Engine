@@ -9,6 +9,8 @@ find_package(Qt6 COMPONENTS Core Gui Widgets OpenGLWidgets REQUIRED)
 
 add_executable(HeronEditor
     src/main.cpp
+    src/EditorStyle.h
+    src/EditorStyle.cpp
     src/EditorWindow.h
     src/EditorWindow.cpp
     src/ViewportWidget.h
@@ -29,7 +31,7 @@ target_link_libraries(HeronEditor PRIVATE
     Qt6::OpenGLWidgets
 )
 
-target_compile_options(HeronEditor PRIVATE /Zc:__cplusplus /utf-8)
+target_compile_options(HeronEditor PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/Zc:__cplusplus /utf-8>)
 target_include_directories(HeronEditor PRIVATE 
     ../Heron/vendor/glad/include
     ../Heron/vendor/tinyobjloader

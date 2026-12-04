@@ -2,6 +2,8 @@
 
 #include <QDockWidget>
 #include <QTreeWidget>
+#include <QLineEdit>
+#include <QToolButton>
 #include <Heron/Scene/Scene.h>
 #include <Heron/Scene/Entity.h>
 
@@ -22,12 +24,15 @@ signals:
 private slots:
     void OnSelectionChanged();
     void ShowContextMenu(const QPoint& pos);
+    void ApplyFilter(const QString& text);
 
 public slots:
     void UpdateHierarchy();
 
 private:
     QTreeWidget* m_TreeWidget;
+    QLineEdit* m_SearchEdit;
+    QToolButton* m_AddBtn;
     Heron::Scene* m_Context = nullptr;
     Heron::Entity m_SelectionContext;
 };

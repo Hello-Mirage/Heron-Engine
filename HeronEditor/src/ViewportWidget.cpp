@@ -46,7 +46,11 @@ ViewportWidget::ViewportWidget(QWidget* parent)
     m_ActiveScene = Heron::CreateRef<Heron::Scene>();
 
     m_ScoreLabel = new QLabel("Score: 0", this);
-    m_ScoreLabel->setStyleSheet("QLabel { color: white; font-size: 24px; font-weight: bold; background-color: rgba(0, 0, 0, 150); padding: 10px; border-radius: 5px; min-width: 150px; }");
+    m_ScoreLabel->setStyleSheet(
+        "QLabel { color: #F9FAFB; font-family: 'Segoe UI'; font-size: 18px; font-weight: 600; "
+        "background-color: rgba(18, 20, 25, 210); border: 1px solid #2E3440; "
+        "padding: 8px 14px; border-radius: 6px; min-width: 140px; }"
+    );
     m_ScoreLabel->move(20, 20);
     m_ScoreLabel->hide();
     g_ScoreLabel = m_ScoreLabel;
@@ -61,9 +65,10 @@ ViewportWidget::~ViewportWidget()
 
 void ViewportWidget::SetScene(Heron::Ref<Heron::Scene> scene)
 {
-    emit SceneChanged(scene.get());
+    m_SelectedEntity = {};
     m_ActiveScene = scene;
     m_EditorScene = scene;
+    emit SceneChanged(scene.get());
 }
 
 static HMODULE s_OpenGL32Module = nullptr;
@@ -346,6 +351,58 @@ void ViewportWidget::GeneratePrimitiveMeshes()
         vao->SetIndexBuffer(ibo);
 
         m_PrimitiveMeshes[(int)Heron::PrimitiveType::Cylinder] = vao;
+    }
+
+    // ---- SPHERE (UV Sphere, generated procedurally) ----
+    {
+        const int stacks = 18;
+        const int sectors = 24;
+        const float radius = 0.5f;
+
+        std::vector<float> verts;
+        std::vector<uint32_t> indices;
+
+        for (int i = 0; i <= stacks; ++i) {
+            float v = (float)i / (float)stacks;
+            float phi = v * (float)M_PI;
+            float sinPhi = sinf(phi);
+            float cosPhi = cosf(phi);
+
+            for (int j = 0; j <= sectors; ++j) {
+                float u = (float)j / (float)sectors;
+                float theta = u * 2.0f * (float)M_PI;
+                float nx = sinPhi * cosf(theta);
+                float ny = cosPhi;
+                float nz = sinPhi * sinf(theta);
+
+                verts.insert(verts.end(), {
+                    radius * nx, radius * ny, radius * nz,
+                    nx, ny, nz,
+                    u, 1.0f - v
+                });
+            }
+        }
+
+        for (int i = 0; i < stacks; ++i) {
+            for (int j = 0; j < sectors; ++j) {
+                uint32_t first = (uint32_t)(i * (sectors + 1) + j);
+                uint32_t second = first + (uint32_t)(sectors + 1);
+                indices.insert(indices.end(), { first, second, first + 1, first + 1, second, second + 1 });
+            }
+        }
+
+        auto vao = Heron::VertexArray::Create();
+        auto vbo = Heron::VertexBuffer::Create(verts.data(), (uint32_t)(verts.size() * sizeof(float)));
+        vbo->SetLayout({
+            { Heron::ShaderDataType::Float3, "a_Position" },
+            { Heron::ShaderDataType::Float3, "a_Normal" },
+            { Heron::ShaderDataType::Float2, "a_TexCoord" }
+        });
+        vao->AddVertexBuffer(vbo);
+        auto ibo = Heron::IndexBuffer::Create(indices.data(), (uint32_t)indices.size());
+        vao->SetIndexBuffer(ibo);
+
+        m_PrimitiveMeshes[(int)Heron::PrimitiveType::Sphere] = vao;
     }
 }
 
@@ -665,7 +722,7 @@ void ViewportWidget::RenderEntities()
         for (auto entity : cameraView) {
             auto [transform, camera] = cameraView.get<Heron::TransformComponent, Heron::CameraComponent>(entity);
             if (camera.Primary) {
-                float aspect = (float)width() / (float)height();
+                float aspect = (height() > 0) ? ((float)width() / (float)height()) : 1.0f;
 
                 glm::mat4 projection = glm::perspective(glm::radians(camera.FOV), aspect, camera.NearClip, camera.FarClip);
                 if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) {
@@ -826,7 +883,6 @@ void ViewportWidget::resizeGL(int w, int h)
 
 void ViewportWidget::paintGL()
 {
-	HRN_CORE_TRACE("paintGL START");
 	bool isVulkan = Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan;
 
 	if (isVulkan) {
@@ -841,25 +897,6 @@ void ViewportWidget::paintGL()
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		glEnable(GL_DEPTH_TEST);
-	}
-
-	// DEBUG: Dump registry if Skybox is missing!
-	if (!isVulkan && m_ActiveScene) {
-		auto skyboxView = m_ActiveScene->GetRegistry().view<Heron::SkyboxComponent>();
-		if (skyboxView.empty()) {
-			static int s_DumpCount = 0;
-			if (s_DumpCount < 1) { // Only dump once to avoid spam
-				HRN_CORE_ERROR("SKYBOX VIEW IS EMPTY!");
-				m_ActiveScene->GetRegistry().each([&](auto entity) {
-					Heron::Entity e(entity, m_ActiveScene.get());
-					bool hasTransform = e.HasComponent<Heron::TransformComponent>();
-					bool hasMesh = e.HasComponent<Heron::MeshComponent>();
-					bool hasSkybox = e.HasComponent<Heron::SkyboxComponent>();
-					HRN_CORE_ERROR("Entity {0} - Transform: {1}, Mesh: {2}, Skybox: {3}", (uint32_t)entity, hasTransform, hasMesh, hasSkybox);
-				});
-				s_DumpCount++;
-			}
-		}
 	}
 
 	// 0) Draw Skybox first (so transparent grid doesn't occlude it with depth writes)
@@ -894,7 +931,7 @@ void ViewportWidget::paintGL()
 					for (auto camEnt : cameraView) {
 						auto [transform, camera] = cameraView.get<Heron::TransformComponent, Heron::CameraComponent>(camEnt);
 						if (camera.Primary) {
-							float aspect = (float)width() / (float)height();
+							float aspect = (height() > 0) ? ((float)width() / (float)height()) : 1.0f;
 							projection = glm::perspective(glm::radians(camera.FOV), aspect, camera.NearClip, camera.FarClip);
 							
 							glm::mat4 model = glm::mat4(1.0f);
@@ -1007,9 +1044,7 @@ void ViewportWidget::paintGL()
 
 	// 3) Draw Gizmo (only in Scene mode)
 	if (m_ViewMode == ViewMode::Scene) {
-		HRN_CORE_TRACE("paintGL -> DrawGizmo START");
 		DrawGizmo();
-		HRN_CORE_TRACE("paintGL -> DrawGizmo END");
 	}
 
 	if (isVulkan) {
@@ -1056,6 +1091,7 @@ void ViewportWidget::SetSceneState(SceneState state)
         m_ScoreLabel->hide();
     }
 
+    m_SelectedEntity = {};
     emit SceneChanged(m_ActiveScene.get());
     emit EntitySpawned(); // Quick hack to refresh hierarchy and properties
 }
@@ -1064,9 +1100,7 @@ void ViewportWidget::updateGameLoop()
 {
     if (m_ActiveScene) {
         if (m_SceneState == SceneState::Play) {
-            HRN_CORE_INFO("updateGameLoop -> OnUpdateRuntime START");
             m_ActiveScene->OnUpdateRuntime(0.016f);
-            HRN_CORE_INFO("updateGameLoop -> OnUpdateRuntime END");
         }
         else
             m_ActiveScene->OnUpdateEditor(0.016f);
@@ -1084,6 +1118,7 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
     QAction* cubeAction = menu.addAction("Add Cube");
     QAction* planeAction = menu.addAction("Add Plane");
     QAction* cylinderAction = menu.addAction("Add Cylinder");
+    QAction* sphereAction = menu.addAction("Add Sphere");
 
     menu.addSeparator();
     QAction* cameraAction = menu.addAction("Add Camera");
@@ -1092,6 +1127,15 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
     connect(cubeAction, &QAction::triggered, this, &ViewportWidget::spawnCube);
     connect(planeAction, &QAction::triggered, this, &ViewportWidget::spawnPlane);
     connect(cylinderAction, &QAction::triggered, this, &ViewportWidget::spawnCylinder);
+    connect(sphereAction, &QAction::triggered, this, [this]() {
+        m_SpawnCounter++;
+        auto entity = m_ActiveScene->CreateEntity("Sphere_" + std::to_string(m_SpawnCounter));
+        auto& mesh = entity.AddComponent<Heron::MeshComponent>(Heron::PrimitiveType::Sphere);
+        mesh.Color[0] = 0.55f; mesh.Color[1] = 0.65f; mesh.Color[2] = 0.8f; mesh.Color[3] = 1.0f;
+        m_SelectedEntity = entity;
+        emit EntitySpawned();
+        emit PropertiesChanged();
+    });
     connect(cameraAction, &QAction::triggered, this, [this]() {
         m_SpawnCounter++;
         auto entity = m_ActiveScene->CreateEntity("Camera_" + std::to_string(m_SpawnCounter));
@@ -1119,7 +1163,9 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
     });
     connect(emptyAction, &QAction::triggered, this, [this]() {
         m_SpawnCounter++;
-        m_ActiveScene->CreateEntity("Empty_" + std::to_string(m_SpawnCounter));
+        m_SelectedEntity = m_ActiveScene->CreateEntity("Empty_" + std::to_string(m_SpawnCounter));
+        emit EntitySpawned();
+        emit PropertiesChanged();
     });
 
     menu.exec(mapToGlobal(pos));
@@ -1436,14 +1482,16 @@ void ViewportWidget::wheelEvent(QWheelEvent* event)
 
 void ViewportWidget::ScreenToWorldRay(int mouseX, int mouseY, glm::vec3& outOrigin, glm::vec3& outDir)
 {
-    float x = (2.0f * mouseX) / width() - 1.0f;
-    float y = 1.0f - (2.0f * mouseY) / height();
+    int w = width() > 0 ? width() : 1;
+    int h = height() > 0 ? height() : 1;
+    float x = (2.0f * mouseX) / w - 1.0f;
+    float y = 1.0f - (2.0f * mouseY) / h;
     float z = 1.0f;
 
     glm::vec3 ray_nds = glm::vec3(x, y, z);
     glm::vec4 ray_clip = glm::vec4(ray_nds.x, ray_nds.y, -1.0, 1.0);
 
-    float aspect = (float)width() / (float)height();
+    float aspect = (float)w / (float)h;
     glm::mat4 projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 1000.0f); // Editor camera
     glm::mat4 view = m_Camera.GetViewMatrix();
 

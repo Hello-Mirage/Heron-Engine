@@ -8,6 +8,46 @@
 #include <Heron/Renderer/Texture.h>
 #include <QScrollArea>
 #include <QIntValidator>
+#include <QMenu>
+#include <QAction>
+#include <QHBoxLayout>
+
+static QWidget* CreateVec3Row(QLineEdit* x, QLineEdit* y, QLineEdit* z, QWidget* parent = nullptr)
+{
+    QWidget* row = new QWidget(parent);
+    QHBoxLayout* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+
+    auto addAxis = [&](const char* axis, const char* bgColor, QLineEdit* edit) {
+        QLabel* badge = new QLabel(axis, row);
+        badge->setFixedSize(16, 22);
+        badge->setAlignment(Qt::AlignCenter);
+        badge->setStyleSheet(QString(
+            "background-color: %1; color: #FFFFFF; font-weight: 700; font-size: 10px; "
+            "border-top-left-radius: 3px; border-bottom-left-radius: 3px;"
+        ).arg(bgColor));
+        edit->setMinimumWidth(42);
+        layout->addWidget(badge);
+        layout->addWidget(edit, 1);
+    };
+
+    addAxis("X", "#B91C1C", x);
+    addAxis("Y", "#15803D", y);
+    addAxis("Z", "#1D4ED8", z);
+    return row;
+}
+
+static void StyleColorButton(QPushButton* btn, const QColor& c)
+{
+    int luma = (int)(0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue());
+    QString textColor = (luma > 140) ? "#111827" : "#F9FAFB";
+    btn->setText(c.name().toUpper());
+    btn->setStyleSheet(QString(
+        "QPushButton { background-color: %1; color: %2; border: 1px solid #3E4656; "
+        "font-weight: 600; font-family: Consolas, monospace; }"
+    ).arg(c.name(), textColor));
+}
 
 PropertiesPanel::PropertiesPanel(QWidget* parent)
     : QDockWidget("Properties", parent)
@@ -20,12 +60,22 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     m_Container = new QWidget();
     m_MainLayout = new QVBoxLayout(m_Container);
     m_MainLayout->setAlignment(Qt::AlignTop);
+    m_MainLayout->setContentsMargins(8, 8, 8, 12);
+    m_MainLayout->setSpacing(6);
 
     QDoubleValidator* validator = new QDoubleValidator(this);
 
+    m_EmptyStateLabel = new QLabel("Select an entity in the Scene Hierarchy\nto inspect and edit its components.");
+    m_EmptyStateLabel->setAlignment(Qt::AlignCenter);
+    m_EmptyStateLabel->setWordWrap(true);
+    m_EmptyStateLabel->setStyleSheet("color: #6B7280; padding: 36px 16px; font-size: 12px;");
+    m_MainLayout->addWidget(m_EmptyStateLabel);
+
     // --- Tag Group ---
-    m_TagGroup = new QGroupBox("Tag");
+    m_TagGroup = new QGroupBox("Entity");
     QFormLayout* tagLayout = new QFormLayout(m_TagGroup);
+    tagLayout->setContentsMargins(8, 10, 8, 8);
+    tagLayout->setSpacing(6);
     m_TagEdit = new QLineEdit();
     connect(m_TagEdit, &QLineEdit::textEdited, this, &PropertiesPanel::OnTagChanged);
     tagLayout->addRow("Name", m_TagEdit);
@@ -34,6 +84,8 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     // --- Transform Group ---
     m_TransformGroup = new QGroupBox("Transform");
     QFormLayout* transLayout = new QFormLayout(m_TransformGroup);
+    transLayout->setContentsMargins(8, 10, 8, 8);
+    transLayout->setSpacing(6);
     
     m_PosX = new QLineEdit(); m_PosX->setValidator(validator);
     m_PosY = new QLineEdit(); m_PosY->setValidator(validator);
@@ -52,62 +104,48 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     connectTransform(m_RotX); connectTransform(m_RotY); connectTransform(m_RotZ);
     connectTransform(m_ScaleX); connectTransform(m_ScaleY); connectTransform(m_ScaleZ);
 
-    transLayout->addRow("Position X", m_PosX);
-    transLayout->addRow("Position Y", m_PosY);
-    transLayout->addRow("Position Z", m_PosZ);
-    transLayout->addRow("Rotation X", m_RotX);
-    transLayout->addRow("Rotation Y", m_RotY);
-    transLayout->addRow("Rotation Z", m_RotZ);
-    transLayout->addRow("Scale X", m_ScaleX);
-    transLayout->addRow("Scale Y", m_ScaleY);
-    transLayout->addRow("Scale Z", m_ScaleZ);
+    transLayout->addRow("Position", CreateVec3Row(m_PosX, m_PosY, m_PosZ, m_TransformGroup));
+    transLayout->addRow("Rotation", CreateVec3Row(m_RotX, m_RotY, m_RotZ, m_TransformGroup));
+    transLayout->addRow("Scale",    CreateVec3Row(m_ScaleX, m_ScaleY, m_ScaleZ, m_TransformGroup));
     m_MainLayout->addWidget(m_TransformGroup);
 
     // --- RigidBody Group ---
-    m_RigidBodyGroup = new QGroupBox("RigidBody");
+    m_RigidBodyGroup = new QGroupBox("RigidBody 3D");
     QFormLayout* rbLayout = new QFormLayout(m_RigidBodyGroup);
-    rbLayout->addRow(new QLabel("Type"), new QLabel("Dynamic Body"));
+    rbLayout->setContentsMargins(8, 10, 8, 8);
+    rbLayout->setSpacing(6);
+    rbLayout->addRow(new QLabel("Body Type"), new QLabel("Dynamic"));
     m_FixedRotationCB = new QCheckBox();
     connect(m_FixedRotationCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnFixedRotationChanged);
     rbLayout->addRow("Fixed Rotation", m_FixedRotationCB);
     m_MainLayout->addWidget(m_RigidBodyGroup);
 
     // --- Box Collider Group ---
-    m_BoxColliderGroup = new QGroupBox("Box Collider");
+    m_BoxColliderGroup = new QGroupBox("Box Collider 3D");
     QFormLayout* bcLayout = new QFormLayout(m_BoxColliderGroup);
+    bcLayout->setContentsMargins(8, 10, 8, 8);
+    bcLayout->setSpacing(6);
     m_SizeX = new QLineEdit(); m_SizeX->setValidator(validator);
     m_SizeY = new QLineEdit(); m_SizeY->setValidator(validator);
     m_SizeZ = new QLineEdit(); m_SizeZ->setValidator(validator);
     connectTransform(m_SizeX); connectTransform(m_SizeY); connectTransform(m_SizeZ);
-    bcLayout->addRow("Size X", m_SizeX);
-    bcLayout->addRow("Size Y", m_SizeY);
-    bcLayout->addRow("Size Z", m_SizeZ);
+    bcLayout->addRow("Size", CreateVec3Row(m_SizeX, m_SizeY, m_SizeZ, m_BoxColliderGroup));
     m_MainLayout->addWidget(m_BoxColliderGroup);
-
-    // --- Buttons ---
-    m_AddRigidBodyBtn = new QPushButton("Add RigidBody (Physics)");
-    connect(m_AddRigidBodyBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAddRigidBodyComponent);
-    m_MainLayout->addWidget(m_AddRigidBodyBtn);
-
-    m_AddBoxColliderBtn = new QPushButton("Add Box Collider");
-    connect(m_AddBoxColliderBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAddBoxColliderComponent);
-    m_MainLayout->addWidget(m_AddBoxColliderBtn);
 
     // --- Script Group ---
     m_ScriptGroup = new QGroupBox("Script");
     QFormLayout* scriptLayout = new QFormLayout(m_ScriptGroup);
+    scriptLayout->setContentsMargins(8, 10, 8, 8);
+    scriptLayout->setSpacing(6);
     m_ScriptCombo = new QComboBox();
     scriptLayout->addRow("Class", m_ScriptCombo);
     m_MainLayout->addWidget(m_ScriptGroup);
 
-    // --- Add Script Button ---
-    m_AddScriptBtn = new QPushButton("Add Script");
-    connect(m_AddScriptBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAddScriptComponent);
-    m_MainLayout->addWidget(m_AddScriptBtn);
-
     // --- Camera Group ---
     m_CameraGroup = new QGroupBox("Camera");
     QFormLayout* cameraLayout = new QFormLayout(m_CameraGroup);
+    cameraLayout->setContentsMargins(8, 10, 8, 8);
+    cameraLayout->setSpacing(6);
     
     m_CameraPrimary = new QCheckBox();
     m_CameraFOV = new QLineEdit(); m_CameraFOV->setValidator(validator);
@@ -119,15 +157,17 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     connect(m_CameraNear, &QLineEdit::textEdited, this, &PropertiesPanel::OnCameraChanged);
     connect(m_CameraFar, &QLineEdit::textEdited, this, &PropertiesPanel::OnCameraChanged);
 
-    cameraLayout->addRow("Main Camera", m_CameraPrimary);
+    cameraLayout->addRow("Primary", m_CameraPrimary);
     cameraLayout->addRow("FOV", m_CameraFOV);
     cameraLayout->addRow("Near Clip", m_CameraNear);
     cameraLayout->addRow("Far Clip", m_CameraFar);
     m_MainLayout->addWidget(m_CameraGroup);
 
     // --- Mesh Group ---
-    m_MeshGroup = new QGroupBox("Mesh Material");
+    m_MeshGroup = new QGroupBox("Mesh Renderer");
     QFormLayout* meshLayout = new QFormLayout(m_MeshGroup);
+    meshLayout->setContentsMargins(8, 10, 8, 8);
+    meshLayout->setSpacing(6);
     m_MeshTypeCombo = new QComboBox();
     m_MeshTypeCombo->addItems({"Cube", "Plane", "Cylinder", "Sphere", "Custom"});
     m_MeshColorBtn = new QPushButton("Pick Color");
@@ -141,22 +181,19 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     connect(m_MeshTextureBtn, &QPushButton::clicked, this, &PropertiesPanel::OnMeshTextureClicked);
     connect(m_MeshModelBtn, &QPushButton::clicked, this, &PropertiesPanel::OnMeshModelClicked);
 
-    meshLayout->addRow("Type", m_MeshTypeCombo);
+    meshLayout->addRow("Geometry", m_MeshTypeCombo);
     meshLayout->addRow("Model File", m_MeshModelBtn);
-    meshLayout->addRow("Current Model:", m_MeshModelLabel);
-    meshLayout->addRow("Color", m_MeshColorBtn);
+    meshLayout->addRow("Active Model", m_MeshModelLabel);
+    meshLayout->addRow("Albedo Color", m_MeshColorBtn);
     meshLayout->addRow("Texture", m_MeshTextureBtn);
-    meshLayout->addRow("Current Tex:", m_MeshTextureLabel);
+    meshLayout->addRow("Active Tex", m_MeshTextureLabel);
     m_MainLayout->addWidget(m_MeshGroup);
-
-    // --- Add Camera Button ---
-    m_AddCameraBtn = new QPushButton("Add Camera");
-    connect(m_AddCameraBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAddCameraComponent);
-    m_MainLayout->addWidget(m_AddCameraBtn);
 
     // --- Light Group ---
     m_LightGroup = new QGroupBox("Light");
     QFormLayout* lightLayout = new QFormLayout(m_LightGroup);
+    lightLayout->setContentsMargins(8, 10, 8, 8);
+    lightLayout->setSpacing(6);
     m_LightColorBtn = new QPushButton("Pick Color");
     m_LightIntensity = new QLineEdit(); m_LightIntensity->setValidator(validator);
     
@@ -167,13 +204,11 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     lightLayout->addRow("Intensity", m_LightIntensity);
     m_MainLayout->addWidget(m_LightGroup);
 
-    m_AddLightBtn = new QPushButton("Add Light");
-    connect(m_AddLightBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAddLightComponent);
-    m_MainLayout->addWidget(m_AddLightBtn);
-
     // --- Skybox Group ---
     m_SkyboxGroup = new QGroupBox("Skybox");
     QFormLayout* skyboxLayout = new QFormLayout(m_SkyboxGroup);
+    skyboxLayout->setContentsMargins(8, 10, 8, 8);
+    skyboxLayout->setSpacing(6);
     m_SkyboxBtnRight = new QPushButton("Select Right...");
     m_SkyboxBtnLeft = new QPushButton("Select Left...");
     m_SkyboxBtnTop = new QPushButton("Select Top...");
@@ -196,15 +231,12 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     skyboxLayout->addRow("Back (-Z)", m_SkyboxBtnBack);
     m_MainLayout->addWidget(m_SkyboxGroup);
 
-    m_AddSkyboxBtn = new QPushButton("Add Skybox");
-    connect(m_AddSkyboxBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAddSkyboxComponent);
-    m_MainLayout->addWidget(m_AddSkyboxBtn);
-
     // --- Audio Group ---
     m_AudioGroup = new QGroupBox("Audio Player");
     QVBoxLayout* audioGroupLayout = new QVBoxLayout(m_AudioGroup);
+    audioGroupLayout->setContentsMargins(8, 10, 8, 8);
+    audioGroupLayout->setSpacing(6);
 
-    // Checkboxes row
     QHBoxLayout* audioCtrlRow = new QHBoxLayout();
     m_AudioPlayCB   = new QCheckBox("Play");
     m_AudioShuffleCB= new QCheckBox("Shuffle");
@@ -218,27 +250,23 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     connect(m_AudioShuffleCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnAudioShuffleChanged);
     connect(m_AudioLoopCB,    &QCheckBox::stateChanged, this, &PropertiesPanel::OnAudioLoopChanged);
 
-    // Track list container (dynamically rebuilt)
     m_AudioTrackListWidget = new QWidget();
     m_AudioTrackListLayout = new QVBoxLayout(m_AudioTrackListWidget);
     m_AudioTrackListLayout->setContentsMargins(0, 0, 0, 0);
-    m_AudioTrackListLayout->setSpacing(2);
+    m_AudioTrackListLayout->setSpacing(3);
     audioGroupLayout->addWidget(m_AudioTrackListWidget);
 
-    // Add Track button
     m_AudioAddTrackBtn = new QPushButton("+ Add Track");
     connect(m_AudioAddTrackBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAudioAddTrack);
     audioGroupLayout->addWidget(m_AudioAddTrackBtn);
 
     m_MainLayout->addWidget(m_AudioGroup);
 
-    m_AddAudioBtn = new QPushButton("Add Audio Player");
-    connect(m_AddAudioBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAddAudioComponent);
-    m_MainLayout->addWidget(m_AddAudioBtn);
-
     // --- Terrain Group ---
     m_TerrainGroup = new QGroupBox("Terrain");
     QFormLayout* terrainLayout = new QFormLayout(m_TerrainGroup);
+    terrainLayout->setContentsMargins(8, 10, 8, 8);
+    terrainLayout->setSpacing(6);
     m_TerrainHeightmapBtn = new QPushButton("Select Heightmap...");
     m_TerrainHeightmapLabel = new QLabel("None");
     m_TerrainTextureBtn = new QPushButton("Select Texture...");
@@ -257,15 +285,15 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     connect(m_TerrainTextureTiling, &QLineEdit::textEdited, this, &PropertiesPanel::OnTerrainValuesChanged);
 
     terrainLayout->addRow("Heightmap", m_TerrainHeightmapBtn);
-    terrainLayout->addRow("Current Map:", m_TerrainHeightmapLabel);
+    terrainLayout->addRow("Current Map", m_TerrainHeightmapLabel);
     terrainLayout->addRow("Texture", m_TerrainTextureBtn);
-    terrainLayout->addRow("Current Tex:", m_TerrainTextureLabel);
-    terrainLayout->addRow("Size (Width/Depth)", m_TerrainSize);
+    terrainLayout->addRow("Current Tex", m_TerrainTextureLabel);
+    terrainLayout->addRow("Size", m_TerrainSize);
     terrainLayout->addRow("Height Scale", m_TerrainHeightScale);
     terrainLayout->addRow("Resolution", m_TerrainResolution);
-    terrainLayout->addRow("Texture Tiling", m_TerrainTextureTiling);
+    terrainLayout->addRow("Tex Tiling", m_TerrainTextureTiling);
 
-    m_OpenTerrainEditorBtn = new QPushButton("Open Terrain Editor");
+    m_OpenTerrainEditorBtn = new QPushButton("Open Terrain Sculptor");
     connect(m_OpenTerrainEditorBtn, &QPushButton::clicked, this, [this]() {
         if (m_SelectionContext) emit TerrainEditorRequested(m_SelectionContext);
     });
@@ -273,12 +301,35 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
 
     m_MainLayout->addWidget(m_TerrainGroup);
 
-    m_AddTerrainBtn = new QPushButton("Add Terrain");
-    connect(m_AddTerrainBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAddTerrainComponent);
-    m_MainLayout->addWidget(m_AddTerrainBtn);
+    // --- Unified Add Component Menu Button ---
+    m_AddComponentBtn = new QPushButton("Add Component");
+    m_AddComponentBtn->setProperty("variant", "primary");
+    QMenu* addMenu = new QMenu(m_AddComponentBtn);
+    m_ActAddRigidBody   = addMenu->addAction("RigidBody 3D");
+    m_ActAddBoxCollider = addMenu->addAction("Box Collider 3D");
+    m_ActAddScript      = addMenu->addAction("Native Script");
+    m_ActAddCamera      = addMenu->addAction("Camera");
+    m_ActAddLight       = addMenu->addAction("Light");
+    m_ActAddSkybox      = addMenu->addAction("Skybox");
+    m_ActAddAudio       = addMenu->addAction("Audio Player");
+    m_ActAddTerrain     = addMenu->addAction("Terrain");
+
+    connect(m_ActAddRigidBody,   &QAction::triggered, this, &PropertiesPanel::OnAddRigidBodyComponent);
+    connect(m_ActAddBoxCollider, &QAction::triggered, this, &PropertiesPanel::OnAddBoxColliderComponent);
+    connect(m_ActAddScript,      &QAction::triggered, this, &PropertiesPanel::OnAddScriptComponent);
+    connect(m_ActAddCamera,      &QAction::triggered, this, &PropertiesPanel::OnAddCameraComponent);
+    connect(m_ActAddLight,       &QAction::triggered, this, &PropertiesPanel::OnAddLightComponent);
+    connect(m_ActAddSkybox,      &QAction::triggered, this, &PropertiesPanel::OnAddSkyboxComponent);
+    connect(m_ActAddAudio,       &QAction::triggered, this, &PropertiesPanel::OnAddAudioComponent);
+    connect(m_ActAddTerrain,     &QAction::triggered, this, &PropertiesPanel::OnAddTerrainComponent);
+
+    m_AddComponentBtn->setMenu(addMenu);
+    m_MainLayout->addSpacing(6);
+    m_MainLayout->addWidget(m_AddComponentBtn);
 
     scrollArea->setWidget(m_Container);
     setWidget(scrollArea);
+    DrawComponents();
 }
 
 
@@ -319,25 +370,24 @@ void PropertiesPanel::UpdateValues()
 void PropertiesPanel::DrawComponents()
 {
     if (!m_SelectionContext) {
+        m_EmptyStateLabel->show();
         m_TagGroup->hide();
         m_TransformGroup->hide();
         m_RigidBodyGroup->hide();
         m_BoxColliderGroup->hide();
-        m_AddRigidBodyBtn->hide();
-        m_AddBoxColliderBtn->hide();
         m_ScriptGroup->hide();
-        m_AddScriptBtn->hide();
         m_CameraGroup->hide();
-        m_AddCameraBtn->hide();
         m_MeshGroup->hide();
         m_LightGroup->hide();
-        m_AddLightBtn->hide();
+        m_SkyboxGroup->hide();
         m_AudioGroup->hide();
-        m_AddAudioBtn->hide();
         m_TerrainGroup->hide();
-        m_AddTerrainBtn->hide();
+        m_AddComponentBtn->hide();
         return;
     }
+
+    m_EmptyStateLabel->hide();
+    m_AddComponentBtn->show();
 
 
     if (m_SelectionContext.HasComponent<Heron::TagComponent>()) {
@@ -370,10 +420,10 @@ void PropertiesPanel::DrawComponents()
         m_FixedRotationCB->setChecked(rb.FixedRotation);
         m_FixedRotationCB->blockSignals(false);
         m_RigidBodyGroup->show();
-        m_AddRigidBodyBtn->hide();
+        m_ActAddRigidBody->setVisible(false);
     } else {
         m_RigidBodyGroup->hide();
-        m_AddRigidBodyBtn->show();
+        m_ActAddRigidBody->setVisible(true);
     }
 
     if (m_SelectionContext.HasComponent<Heron::BoxCollider3DComponent>()) {
@@ -382,10 +432,10 @@ void PropertiesPanel::DrawComponents()
         m_SizeY->setText(QString::number(collider.HalfSize[1] * 2.0f));
         m_SizeZ->setText(QString::number(collider.HalfSize[2] * 2.0f));
         m_BoxColliderGroup->show();
-        m_AddBoxColliderBtn->hide();
+        m_ActAddBoxCollider->setVisible(false);
     } else {
         m_BoxColliderGroup->hide();
-        m_AddBoxColliderBtn->show();
+        m_ActAddBoxCollider->setVisible(true);
     }
 
     if (m_SelectionContext.HasComponent<Heron::NativeScriptComponent>()) {
@@ -413,10 +463,10 @@ void PropertiesPanel::DrawComponents()
         });
 
         m_ScriptGroup->show();
-        m_AddScriptBtn->hide();
+        m_ActAddScript->setVisible(false);
     } else {
         m_ScriptGroup->hide();
-        m_AddScriptBtn->show();
+        m_ActAddScript->setVisible(true);
     }
 
     if (m_SelectionContext.HasComponent<Heron::CameraComponent>()) {
@@ -437,10 +487,10 @@ void PropertiesPanel::DrawComponents()
         m_CameraFar->blockSignals(false);
 
         m_CameraGroup->show();
-        m_AddCameraBtn->hide();
+        m_ActAddCamera->setVisible(false);
     } else {
         m_CameraGroup->hide();
-        m_AddCameraBtn->show();
+        m_ActAddCamera->setVisible(true);
     }
 
     if (m_SelectionContext.HasComponent<Heron::MeshComponent>()) {
@@ -469,8 +519,7 @@ void PropertiesPanel::DrawComponents()
         }
 
         QColor c((int)(mesh.Color[0]*255), (int)(mesh.Color[1]*255), (int)(mesh.Color[2]*255), (int)(mesh.Color[3]*255));
-        QString style = QString("background-color: %1;").arg(c.name());
-        m_MeshColorBtn->setStyleSheet(style);
+        StyleColorButton(m_MeshColorBtn, c);
 
         if (mesh.TexturePath.empty()) {
             m_MeshTextureLabel->setText("None");
@@ -489,18 +538,17 @@ void PropertiesPanel::DrawComponents()
         auto& light = m_SelectionContext.GetComponent<Heron::LightComponent>();
         
         QColor c((int)(light.Color[0]*255), (int)(light.Color[1]*255), (int)(light.Color[2]*255));
-        QString style = QString("background-color: %1;").arg(c.name());
-        m_LightColorBtn->setStyleSheet(style);
+        StyleColorButton(m_LightColorBtn, c);
 
         m_LightIntensity->blockSignals(true);
         m_LightIntensity->setText(QString::number(light.Intensity));
         m_LightIntensity->blockSignals(false);
 
         m_LightGroup->show();
-        m_AddLightBtn->hide();
+        m_ActAddLight->setVisible(false);
     } else {
         m_LightGroup->hide();
-        m_AddLightBtn->show();
+        m_ActAddLight->setVisible(true);
     }
 
     if (m_SelectionContext.HasComponent<Heron::SkyboxComponent>()) {
@@ -508,26 +556,15 @@ void PropertiesPanel::DrawComponents()
         auto& sc = m_SelectionContext.GetComponent<Heron::SkyboxComponent>();
         
         auto setBtnText = [](QPushButton* btn, const std::string& path, const char* defaultText) {
-            HRN_CORE_INFO("setBtnText start: path={0}", path);
-            if (!btn) {
-                HRN_CORE_ERROR("btn is null!");
-                return;
-            }
+            if (!btn) return;
             if (path.empty()) {
-                HRN_CORE_INFO("path empty, setting default text");
                 btn->setText(defaultText);
             } else {
-                HRN_CORE_INFO("path not empty, creating QFileInfo");
                 QFileInfo fi(QString::fromStdString(path));
-                HRN_CORE_INFO("getting fileName");
-                QString fileName = fi.fileName();
-                HRN_CORE_INFO("setting text");
-                btn->setText(fileName);
+                btn->setText(fi.fileName());
             }
-            HRN_CORE_INFO("setBtnText done");
         };
 
-        HRN_CORE_INFO("DrawComponents: Setting button texts");
         setBtnText(m_SkyboxBtnRight, sc.TexturePaths[0], "Select Right...");
         setBtnText(m_SkyboxBtnLeft, sc.TexturePaths[1], "Select Left...");
         setBtnText(m_SkyboxBtnTop, sc.TexturePaths[2], "Select Top...");
@@ -536,10 +573,10 @@ void PropertiesPanel::DrawComponents()
         setBtnText(m_SkyboxBtnBack, sc.TexturePaths[5], "Select Back...");
 
         m_SkyboxGroup->show();
-        m_AddSkyboxBtn->hide();
+        m_ActAddSkybox->setVisible(false);
     } else {
         m_SkyboxGroup->hide();
-        m_AddSkyboxBtn->show();
+        m_ActAddSkybox->setVisible(true);
     }
 
     // --- Audio Component ---
@@ -571,8 +608,8 @@ void PropertiesPanel::DrawComponents()
             QLabel* label = new QLabel(fi.fileName().isEmpty() ? QString::fromStdString(ac.AudioPaths[i]) : fi.fileName());
             label->setToolTip(QString::fromStdString(ac.AudioPaths[i]));
 
-            QPushButton* removeBtn = new QPushButton("X");
-            removeBtn->setFixedWidth(24);
+            QPushButton* removeBtn = new QPushButton("Remove");
+            removeBtn->setFixedWidth(64);
             int idx = i;
             connect(removeBtn, &QPushButton::clicked, this, [this, idx]() { OnAudioRemoveTrack(idx); });
 
@@ -584,16 +621,16 @@ void PropertiesPanel::DrawComponents()
         // Show currently playing track if any
         if (ac.CurrentTrackIndex >= 0 && ac.CurrentTrackIndex < (int)ac.AudioPaths.size()) {
             QFileInfo fi(QString::fromStdString(ac.AudioPaths[ac.CurrentTrackIndex]));
-            m_AudioGroup->setTitle(QString("Audio Player ▶ %1").arg(fi.fileName()));
+            m_AudioGroup->setTitle(QString("Audio Player - %1").arg(fi.fileName()));
         } else {
             m_AudioGroup->setTitle("Audio Player");
         }
 
         m_AudioGroup->show();
-        m_AddAudioBtn->hide();
+        m_ActAddAudio->setVisible(false);
     } else {
         m_AudioGroup->hide();
-        m_AddAudioBtn->show();
+        m_ActAddAudio->setVisible(true);
     }
     // --- Terrain Component ---
     if (m_SelectionContext.HasComponent<Heron::TerrainComponent>()) {
@@ -629,11 +666,17 @@ void PropertiesPanel::DrawComponents()
         }
 
         m_TerrainGroup->show();
-        m_AddTerrainBtn->hide();
+        m_ActAddTerrain->setVisible(false);
     } else {
         m_TerrainGroup->hide();
-        m_AddTerrainBtn->show();
+        m_ActAddTerrain->setVisible(true);
     }
+
+    const bool anyCanAdd = m_ActAddRigidBody->isVisible() || m_ActAddBoxCollider->isVisible() ||
+                           m_ActAddScript->isVisible() || m_ActAddCamera->isVisible() ||
+                           m_ActAddLight->isVisible() || m_ActAddSkybox->isVisible() ||
+                           m_ActAddAudio->isVisible() || m_ActAddTerrain->isVisible();
+    m_AddComponentBtn->setVisible(anyCanAdd);
 }
 
 

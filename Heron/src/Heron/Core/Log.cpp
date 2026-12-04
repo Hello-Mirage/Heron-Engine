@@ -26,8 +26,8 @@ namespace Heron {
 		} catch (const spdlog::spdlog_ex& ex) {
 			s_CoreLogger = spdlog::get("HERON");
 		}
-		s_CoreLogger->set_level(spdlog::level::trace);
-		s_CoreLogger->flush_on(spdlog::level::trace);
+		s_CoreLogger->set_level(spdlog::level::info);
+		s_CoreLogger->flush_on(spdlog::level::warn);
 
 		try {
 			s_ClientLogger = std::make_shared<spdlog::logger>("APP", begin(logSinks), end(logSinks));
@@ -35,8 +35,8 @@ namespace Heron {
 		} catch (const spdlog::spdlog_ex& ex) {
 			s_ClientLogger = spdlog::get("APP");
 		}
-		s_ClientLogger->set_level(spdlog::level::trace);
-		s_ClientLogger->flush_on(spdlog::level::trace);
+		s_ClientLogger->set_level(spdlog::level::info);
+		s_ClientLogger->flush_on(spdlog::level::warn);
 	}
 
 	Ref<spdlog::logger>& Log::GetCoreLogger() { return s_CoreLogger; }

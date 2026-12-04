@@ -11,6 +11,7 @@
 class QFileSystemModel;
 class QTreeView;
 class QTabBar;
+class QLabel;
 
 class EditorWindow : public QMainWindow
 
@@ -43,20 +44,28 @@ private:
     void CreateFileExplorerPanel();
     void CreateMenuBar();
     void CreateToolBar();
+    void CreateStatusBar();
+    void UpdateWindowTitle();
+    void UpdatePlayStateUI(bool playing);
 
     void LoadGameDLL();
     void UnloadGameDLL();
 
     ViewportWidget* m_Viewport;
     QTabBar* m_ViewTabBar;
+    QLabel* m_StateBadge;
+    QLabel* m_SelectionStatusLabel;
     SceneHierarchyPanel* m_HierarchyPanel;
     PropertiesPanel* m_PropertiesPanel;
     
     QDockWidget* m_TerrainEditorDock;
+    QDockWidget* m_ContentBrowserDock;
     TerrainEditorPanel* m_TerrainEditorPanel;
 
     QToolBar* m_ToolBar;
 
+    QAction* m_ActionPlay;
+    QAction* m_ActionStop;
     QAction* m_ActionMove;
     QAction* m_ActionRotate;
     QAction* m_ActionScale;

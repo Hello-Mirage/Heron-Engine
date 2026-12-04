@@ -17,6 +17,25 @@ namespace Heron {
 	}
 
 	Scene::~Scene() {
+		auto scriptView = m_Registry.view<NativeScriptComponent>();
+		for (auto e : scriptView) {
+			auto& nsc = scriptView.get<NativeScriptComponent>(e);
+			if (nsc.Instance) {
+				nsc.Instance->OnDestroy();
+				delete nsc.Instance;
+				nsc.Instance = nullptr;
+			}
+		}
+
+		auto terrainView = m_Registry.view<TerrainComponent>();
+		for (auto e : terrainView) {
+			auto& terrain = terrainView.get<TerrainComponent>(e);
+			if (terrain.RuntimeHeightField) {
+				b3DestroyHeightField(terrain.RuntimeHeightField);
+				terrain.RuntimeHeightField = nullptr;
+			}
+		}
+
 		b3DestroyWorld(m_PhysicsWorld);
 	}
 
@@ -63,6 +82,7 @@ namespace Heron {
 		CopyComponent<BoxCollider3DComponent>(dstRegistry, srcRegistry, enttMap);
 		CopyComponent<NativeScriptComponent>(dstRegistry, srcRegistry, enttMap);
 		CopyComponent<CameraComponent>(dstRegistry, srcRegistry, enttMap);
+		CopyComponent<SkyboxComponent>(dstRegistry, srcRegistry, enttMap);
 		CopyComponent<AudioComponent>(dstRegistry, srcRegistry, enttMap);
 		CopyComponent<TerrainComponent>(dstRegistry, srcRegistry, enttMap);
 
@@ -93,6 +113,18 @@ namespace Heron {
 		for (auto e : boxView) {
 			auto& box = dstRegistry.get<BoxCollider3DComponent>(e);
 			box.RuntimeBody = b3_nullBodyId;
+		}
+		auto terrainView = dstRegistry.view<TerrainComponent>();
+		for (auto e : terrainView) {
+			auto& terrain = dstRegistry.get<TerrainComponent>(e);
+			terrain.RuntimeBody = b3_nullBodyId;
+			terrain.RuntimeHeightField = nullptr;
+		}
+		auto audioView = dstRegistry.view<AudioComponent>();
+		for (auto e : audioView) {
+			auto& audio = dstRegistry.get<AudioComponent>(e);
+			audio.WasPlaying = false;
+			audio.CurrentTrackIndex = -1;
 		}
 
 		return newScene;
@@ -181,6 +213,7 @@ namespace Heron {
 		CopyComponentIfExists<SkyboxComponent>(newEntity, entity);
 		CopyComponentIfExists<CameraComponent>(newEntity, entity);
 		CopyComponentIfExists<AudioComponent>(newEntity, entity);
+		CopyComponentIfExists<TerrainComponent>(newEntity, entity);
 
 		// Duplicate relationship (children recursively)
 		if (entity.HasComponent<RelationshipComponent>()) {
@@ -255,13 +288,7 @@ namespace Heron {
 		}
 
 		// === Physics Step ===
-		{
-			HRN_CORE_INFO("Physics Step START");
-			static bool s_printedSize = false;
-			if (!s_printedSize) {
-				HRN_CORE_INFO("Scene.cpp sizeof(RigidBody3DComponent) = {0}", sizeof(RigidBody3DComponent));
-				s_printedSize = true;
-			}
+		if (deltaTime > 0.0f) {
 			// Instantiate bodies if not created
 			auto view = m_Registry.view<RigidBody3DComponent, TransformComponent>();
 			for (auto e : view) {
@@ -300,9 +327,11 @@ namespace Heron {
 						auto& box = m_Registry.get<BoxCollider3DComponent>(e);
 						b3ShapeDef shapeDef = b3DefaultShapeDef();
 						shapeDef.density = 1.0f;
-						b3BoxHull boxHull = b3MakeBoxHull(box.HalfSize[0] * transform.Scale[0], 
-						                                  box.HalfSize[1] * transform.Scale[1], 
-						                                  box.HalfSize[2] * transform.Scale[2]);
+						b3BoxHull boxHull = b3MakeBoxHull(
+							std::max(0.001f, std::abs(box.HalfSize[0] * transform.Scale[0])),
+							std::max(0.001f, std::abs(box.HalfSize[1] * transform.Scale[1])),
+							std::max(0.001f, std::abs(box.HalfSize[2] * transform.Scale[2]))
+						);
 						b3CreateHullShape(rb.RuntimeBody, &shapeDef, &boxHull.base);
 						box.RuntimeBody = rb.RuntimeBody;
 					}
@@ -366,9 +395,11 @@ namespace Heron {
 					box.RuntimeBody = b3CreateBody(m_PhysicsWorld, &bodyDef);
 					
 					b3ShapeDef shapeDef = b3DefaultShapeDef();
-					b3BoxHull boxHull = b3MakeBoxHull(box.HalfSize[0] * transform.Scale[0], 
-					                                  box.HalfSize[1] * transform.Scale[1], 
-					                                  box.HalfSize[2] * transform.Scale[2]);
+					b3BoxHull boxHull = b3MakeBoxHull(
+						std::max(0.001f, std::abs(box.HalfSize[0] * transform.Scale[0])),
+						std::max(0.001f, std::abs(box.HalfSize[1] * transform.Scale[1])),
+						std::max(0.001f, std::abs(box.HalfSize[2] * transform.Scale[2]))
+					);
 					b3CreateHullShape(box.RuntimeBody, &shapeDef, &boxHull.base);
 				}
 			}
@@ -419,10 +450,8 @@ namespace Heron {
 			}
 
 			// Step Simulation
-			HRN_CORE_INFO("b3World_Step START");
 			int subStepCount = 4;
 			b3World_Step(m_PhysicsWorld, deltaTime, subStepCount);
-			HRN_CORE_INFO("b3World_Step END");
 
 			// Retrieve transforms from Physics engine
 			for (auto e : view) {
@@ -459,7 +488,6 @@ namespace Heron {
 					rb.PreviousRotation[2] = transform.Rotation[2];
 				}
 			}
-			HRN_CORE_INFO("Physics Step END");
 		}
 
 		// === Audio Update ===

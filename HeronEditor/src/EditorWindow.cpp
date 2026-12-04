@@ -1,19 +1,27 @@
 #include "EditorWindow.h"
+#include "EditorStyle.h"
 #include "ViewportWidget.h"
+#include <Heron/Scene/Components.h>
 #include <QLabel>
 #include <QTreeView>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QFileSystemModel>
-#include <QTreeView>
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QDir>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <QMenuBar>
 #include <QMenu>
 #include <QAction>
+#include <QStatusBar>
+#include <QToolButton>
+#include <QKeySequence>
+#include <QStandardPaths>
+#include <QProcessEnvironment>
 #include <Heron/Scene/SceneSerializer.h>
 #include <windows.h>
 #include <QProcess>
@@ -22,23 +30,38 @@
 EditorWindow::EditorWindow(QWidget *parent)
     : QMainWindow(parent)
 {
-    setWindowTitle("Heron Engine - Editor");
-    resize(1280, 720);
+    UpdateWindowTitle();
+    resize(1540, 880);
 
-    // Setup Central Widget with Tab Bar
+    // Setup Central Widget with Viewport Header Bar
     QWidget* centralContainer = new QWidget(this);
     QVBoxLayout* centralLayout = new QVBoxLayout(centralContainer);
     centralLayout->setContentsMargins(0, 0, 0, 0);
     centralLayout->setSpacing(0);
 
-    m_ViewTabBar = new QTabBar(centralContainer);
+    QWidget* viewportHeader = new QWidget(centralContainer);
+    viewportHeader->setObjectName("ViewportHeader");
+    viewportHeader->setFixedHeight(32);
+    QHBoxLayout* headerLayout = new QHBoxLayout(viewportHeader);
+    headerLayout->setContentsMargins(6, 0, 10, 0);
+    headerLayout->setSpacing(8);
+
+    m_ViewTabBar = new QTabBar(viewportHeader);
+    m_ViewTabBar->setDrawBase(false);
     m_ViewTabBar->addTab("Scene");
     m_ViewTabBar->addTab("Game");
 
+    m_StateBadge = new QLabel("EDIT", viewportHeader);
+    m_StateBadge->setAlignment(Qt::AlignCenter);
+
+    headerLayout->addWidget(m_ViewTabBar);
+    headerLayout->addStretch(1);
+    headerLayout->addWidget(m_StateBadge);
+
     m_Viewport = new ViewportWidget(centralContainer);
     
-    centralLayout->addWidget(m_ViewTabBar);
-    centralLayout->addWidget(m_Viewport);
+    centralLayout->addWidget(viewportHeader);
+    centralLayout->addWidget(m_Viewport, 1);
 
     setCentralWidget(centralContainer);
 
@@ -51,9 +74,11 @@ EditorWindow::EditorWindow(QWidget *parent)
         m_Viewport->update();
     });
 
+    SetupDocking();
     CreateMenuBar();
     CreateToolBar();
-    SetupDocking();
+    CreateStatusBar();
+    UpdatePlayStateUI(false);
 
     // Link Viewport Scene to Hierarchy
     m_HierarchyPanel->SetContext(m_Viewport->GetScene());
@@ -67,12 +92,15 @@ EditorWindow::~EditorWindow()
 
 void EditorWindow::SetupDocking()
 {
-    setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowNestedDocks);
+    setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowNestedDocks | QMainWindow::AllowTabbedDocks);
     
     CreateHierarchyPanel();
     CreatePropertiesPanel();
     CreateTerrainEditorPanel();
     CreateFileExplorerPanel();
+
+    resizeDocks({ m_HierarchyPanel, m_PropertiesPanel }, { 260, 340 }, Qt::Horizontal);
+    resizeDocks({ m_ContentBrowserDock }, { 190 }, Qt::Vertical);
 }
 
 void EditorWindow::CreateHierarchyPanel()
@@ -92,6 +120,15 @@ void EditorWindow::CreatePropertiesPanel()
 
     connect(m_HierarchyPanel, &SceneHierarchyPanel::EntitySelected,
             m_Viewport, &ViewportWidget::SetSelectedEntity);
+
+    connect(m_HierarchyPanel, &SceneHierarchyPanel::EntitySelected, this, [this](Heron::Entity entity) {
+        if (!m_SelectionStatusLabel) return;
+        if (entity && entity.HasComponent<Heron::TagComponent>()) {
+            m_SelectionStatusLabel->setText(QString("Selected: %1").arg(QString::fromStdString(entity.GetComponent<Heron::TagComponent>().Tag)));
+        } else {
+            m_SelectionStatusLabel->setText("No Selection");
+        }
+    });
 
     connect(m_Viewport, &ViewportWidget::PropertiesChanged,
             m_PropertiesPanel, &PropertiesPanel::UpdateValues);
@@ -125,22 +162,28 @@ void EditorWindow::CreateTerrainEditorPanel()
 
 void EditorWindow::CreateFileExplorerPanel()
 {
-    QDockWidget* dock = new QDockWidget("Content Browser", this);
-    dock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
+    m_ContentBrowserDock = new QDockWidget("Content Browser", this);
+    m_ContentBrowserDock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
 
     m_FileModel = new QFileSystemModel(this);
-    // Set default root to current path (so we don't scan all drives by default)
     QString currentPath = QDir::currentPath();
     m_FileModel->setRootPath(currentPath);
 
-    m_FileTree = new QTreeView(dock);
+    m_FileTree = new QTreeView(m_ContentBrowserDock);
     m_FileTree->setModel(m_FileModel);
     m_FileTree->setRootIndex(m_FileModel->index(currentPath));
-    m_FileTree->setColumnWidth(0, 250);
+    m_FileTree->setColumnWidth(0, 280);
+    m_FileTree->setAnimated(true);
+    m_FileTree->setIndentation(16);
+    m_FileTree->setUniformRowHeights(true);
+    m_FileTree->hideColumn(1);
+    m_FileTree->hideColumn(2);
+    m_FileTree->hideColumn(3);
+    m_FileTree->setHeaderHidden(true);
 
-    dock->setWidget(m_FileTree);
+    m_ContentBrowserDock->setWidget(m_FileTree);
 
-    addDockWidget(Qt::BottomDockWidgetArea, dock);
+    addDockWidget(Qt::BottomDockWidgetArea, m_ContentBrowserDock);
 }
 
 void EditorWindow::CreateMenuBar()
@@ -154,10 +197,15 @@ void EditorWindow::CreateMenuBar()
     QAction* newProjectAction = new QAction("New &Project...", this);
     QAction* openProjectAction = new QAction("&Open Project...", this);
     QAction* newSceneAction = new QAction("&New Scene", this);
+    newSceneAction->setShortcut(QKeySequence::New);
     QAction* openSceneAction = new QAction("&Open Scene...", this);
+    openSceneAction->setShortcut(QKeySequence::Open);
     QAction* saveSceneAction = new QAction("&Save Scene", this);
+    saveSceneAction->setShortcut(QKeySequence::Save);
     QAction* saveSceneAsAction = new QAction("Save Scene &As...", this);
+    saveSceneAsAction->setShortcut(QKeySequence::SaveAs);
     QAction* exitAction = new QAction("E&xit", this);
+    exitAction->setShortcut(QKeySequence::Quit);
     
     connect(newProjectAction, &QAction::triggered, this, &EditorWindow::OnNewProject);
     connect(openProjectAction, &QAction::triggered, this, &EditorWindow::OnOpenProject);
@@ -180,65 +228,155 @@ void EditorWindow::CreateMenuBar()
 
     // Edit Menu
     QMenu* editMenu = menuBar->addMenu("&Edit");
-    editMenu->addAction(new QAction("&Undo", this));
-    editMenu->addAction(new QAction("&Redo", this));
-    editMenu->addSeparator();
-    editMenu->addAction(new QAction("C&ut", this));
-    editMenu->addAction(new QAction("&Copy", this));
-    editMenu->addAction(new QAction("&Paste", this));
+    QAction* undoAction = editMenu->addAction("&Undo");
+    undoAction->setShortcut(QKeySequence::Undo);
+    undoAction->setEnabled(false);
+    QAction* redoAction = editMenu->addAction("&Redo");
+    redoAction->setShortcut(QKeySequence::Redo);
+    redoAction->setEnabled(false);
 
     // View Menu
     QMenu* viewMenu = menuBar->addMenu("&View");
-    viewMenu->addAction(new QAction("Toggle &Fullscreen", this));
+    if (m_HierarchyPanel) viewMenu->addAction(m_HierarchyPanel->toggleViewAction());
+    if (m_PropertiesPanel) viewMenu->addAction(m_PropertiesPanel->toggleViewAction());
+    if (m_ContentBrowserDock) viewMenu->addAction(m_ContentBrowserDock->toggleViewAction());
+    if (m_TerrainEditorDock) viewMenu->addAction(m_TerrainEditorDock->toggleViewAction());
+    viewMenu->addSeparator();
+
+    QAction* fullscreenAction = new QAction("Toggle &Fullscreen", this);
+    fullscreenAction->setShortcut(QKeySequence(Qt::Key_F11));
+    connect(fullscreenAction, &QAction::triggered, this, [this]() {
+        if (isFullScreen()) showNormal();
+        else showFullScreen();
+    });
+    viewMenu->addAction(fullscreenAction);
     
     // Help Menu
     QMenu* helpMenu = menuBar->addMenu("&Help");
-    helpMenu->addAction(new QAction("&About Heron Engine", this));
+    QAction* aboutAction = new QAction("&About Heron Engine", this);
+    connect(aboutAction, &QAction::triggered, this, [this]() {
+        QMessageBox::about(this, "About Heron Engine",
+            "<h3>Heron Engine</h3>"
+            "<p>3D Game Engine &amp; Scene Editor built with C++20, Vulkan/OpenGL, Box3D, EnTT, and Qt 6.</p>");
+    });
+    helpMenu->addAction(aboutAction);
 }
 
 void EditorWindow::CreateToolBar()
 {
-    m_ToolBar = addToolBar("Playback");
+    m_ToolBar = addToolBar("Main Toolbar");
+    m_ToolBar->setMovable(false);
+    m_ToolBar->setFloatable(false);
+    m_ToolBar->setIconSize(QSize(16, 16));
+    m_ToolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     
-    QAction* saveAction = new QAction("💾 Save", this);
-    QAction* compileAction = new QAction("🔨 Compile", this);
-    QAction* playAction = new QAction("▶ Play", this);
-    QAction* stopAction = new QAction("⏹ Stop", this);
+    QAction* saveAction = new QAction(EditorStyle::Icons::Save(), "Save", this);
+    saveAction->setToolTip("Save Scene (Ctrl+S)");
+
+    QAction* compileAction = new QAction(EditorStyle::Icons::Compile(), "Compile", this);
+    compileAction->setShortcut(QKeySequence("Ctrl+B"));
+    compileAction->setToolTip("Compile Game Scripts (Ctrl+B)");
+
+    m_ActionPlay = new QAction(EditorStyle::Icons::Play(), "Play", this);
+    m_ActionPlay->setCheckable(true);
+    m_ActionPlay->setShortcut(QKeySequence(Qt::Key_F5));
+    m_ActionPlay->setToolTip("Play Scene (F5)");
+
+    m_ActionStop = new QAction(EditorStyle::Icons::Stop(), "Stop", this);
+    m_ActionStop->setShortcut(QKeySequence("Shift+F5"));
+    m_ActionStop->setToolTip("Stop Playback (Shift+F5)");
     
     m_ToolBar->addAction(saveAction);
-    m_ToolBar->addSeparator();
     m_ToolBar->addAction(compileAction);
     m_ToolBar->addSeparator();
-    m_ToolBar->addAction(playAction);
-    m_ToolBar->addAction(stopAction);
 
-    connect(saveAction, &QAction::triggered, this, &EditorWindow::OnSaveScene);
-    connect(compileAction, &QAction::triggered, this, &EditorWindow::OnCompile);
-
-    connect(playAction, &QAction::triggered, this, [this]() {
-        m_Viewport->SetSceneState(ViewportWidget::SceneState::Play);
-    });
-
-    connect(stopAction, &QAction::triggered, this, [this]() {
-        m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
-    });
-
-    m_ToolBar->addSeparator();
-
-    m_ActionMove = new QAction("Move", this);
+    m_ActionMove = new QAction(EditorStyle::Icons::Move(), "Move", this);
     m_ActionMove->setCheckable(true);
-    m_ActionRotate = new QAction("Rotate", this);
+    m_ActionMove->setToolTip("Translate Gizmo");
+    m_ActionRotate = new QAction(EditorStyle::Icons::Rotate(), "Rotate", this);
     m_ActionRotate->setCheckable(true);
-    m_ActionScale = new QAction("Scale", this);
+    m_ActionRotate->setToolTip("Rotate Gizmo");
+    m_ActionScale = new QAction(EditorStyle::Icons::Scale(), "Scale", this);
     m_ActionScale->setCheckable(true);
+    m_ActionScale->setToolTip("Scale Gizmo");
 
     m_ToolBar->addAction(m_ActionMove);
     m_ToolBar->addAction(m_ActionRotate);
     m_ToolBar->addAction(m_ActionScale);
 
+    QWidget* leftSpacer = new QWidget(this);
+    leftSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    m_ToolBar->addWidget(leftSpacer);
+
+    m_ToolBar->addAction(m_ActionPlay);
+    if (QWidget* playBtn = m_ToolBar->widgetForAction(m_ActionPlay)) {
+        playBtn->setProperty("role", "play");
+    }
+    m_ToolBar->addAction(m_ActionStop);
+
+    QWidget* rightSpacer = new QWidget(this);
+    rightSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    m_ToolBar->addWidget(rightSpacer);
+
+    connect(saveAction, &QAction::triggered, this, &EditorWindow::OnSaveScene);
+    connect(compileAction, &QAction::triggered, this, &EditorWindow::OnCompile);
+
+    connect(m_ActionPlay, &QAction::triggered, this, [this]() {
+        m_Viewport->SetSceneState(ViewportWidget::SceneState::Play);
+        UpdatePlayStateUI(true);
+    });
+
+    connect(m_ActionStop, &QAction::triggered, this, [this]() {
+        m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
+        UpdatePlayStateUI(false);
+    });
+
     connect(m_ActionMove, &QAction::triggered, this, &EditorWindow::OnToggleMoveGizmo);
     connect(m_ActionRotate, &QAction::triggered, this, &EditorWindow::OnToggleRotateGizmo);
     connect(m_ActionScale, &QAction::triggered, this, &EditorWindow::OnToggleScaleGizmo);
+}
+
+void EditorWindow::CreateStatusBar()
+{
+    QStatusBar* sb = statusBar();
+    sb->showMessage("Ready");
+
+    m_SelectionStatusLabel = new QLabel("No Selection", this);
+    m_SelectionStatusLabel->setStyleSheet("color: #9CA3AF; padding-right: 8px;");
+    sb->addPermanentWidget(m_SelectionStatusLabel);
+}
+
+void EditorWindow::UpdateWindowTitle()
+{
+    if (m_CurrentScenePath.isEmpty()) {
+        setWindowTitle("Heron Engine - Untitled Scene");
+    } else {
+        QFileInfo fi(m_CurrentScenePath);
+        setWindowTitle(QString("Heron Engine - %1").arg(fi.fileName()));
+    }
+}
+
+void EditorWindow::UpdatePlayStateUI(bool playing)
+{
+    m_ActionPlay->setChecked(playing);
+    m_ActionPlay->setEnabled(!playing);
+    m_ActionStop->setEnabled(playing);
+
+    if (playing) {
+        m_StateBadge->setText("PLAYING");
+        m_StateBadge->setStyleSheet(
+            "QLabel { color: #34D399; background-color: #064E3B; border: 1px solid #10B981; "
+            "border-radius: 4px; padding: 2px 10px; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; }"
+        );
+        statusBar()->showMessage("Simulation running");
+    } else {
+        m_StateBadge->setText("EDIT");
+        m_StateBadge->setStyleSheet(
+            "QLabel { color: #9CA3AF; background-color: #20242D; border: 1px solid #2E3440; "
+            "border-radius: 4px; padding: 2px 10px; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; }"
+        );
+        statusBar()->showMessage("Edit mode");
+    }
 }
 
 void EditorWindow::OnToggleMoveGizmo()
@@ -328,27 +466,33 @@ void EditorWindow::OnOpenProject()
         m_CurrentScenePath = mainScenePath;
         m_HierarchyPanel->SetContext(m_Viewport->GetScene());
         m_PropertiesPanel->SetEntity({});
+        UpdateWindowTitle();
     }
 }
 
 void EditorWindow::OnNewScene()
 {
-    if (m_Viewport->GetSceneState() == ViewportWidget::SceneState::Play)
+    if (m_Viewport->GetSceneState() == ViewportWidget::SceneState::Play) {
         m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
+        UpdatePlayStateUI(false);
+    }
         
     auto newScene = Heron::CreateRef<Heron::Scene>();
     m_Viewport->SetScene(newScene);
     m_HierarchyPanel->SetContext(newScene.get());
     m_PropertiesPanel->SetEntity({});
     m_CurrentScenePath = QString();
+    UpdateWindowTitle();
 }
 
 void EditorWindow::OnOpenScene()
 {
     QString filepath = QFileDialog::getOpenFileName(this, "Open Scene", QDir::currentPath(), "Heron Scene (*.heron)");
     if (!filepath.isEmpty()) {
-        if (m_Viewport->GetSceneState() == ViewportWidget::SceneState::Play)
+        if (m_Viewport->GetSceneState() == ViewportWidget::SceneState::Play) {
             m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
+            UpdatePlayStateUI(false);
+        }
             
         OnNewScene(); // clear current scene
         Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
@@ -356,6 +500,8 @@ void EditorWindow::OnOpenScene()
         m_CurrentScenePath = filepath;
         m_HierarchyPanel->SetContext(m_Viewport->GetScene());
         m_PropertiesPanel->SetEntity({});
+        UpdateWindowTitle();
+        statusBar()->showMessage(QString("Opened %1").arg(QFileInfo(filepath).fileName()), 4000);
     }
 }
 
@@ -366,6 +512,8 @@ void EditorWindow::OnSaveScene()
     } else {
         Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
         serializer.Serialize(m_CurrentScenePath.toStdString());
+        UpdateWindowTitle();
+        statusBar()->showMessage(QString("Saved %1").arg(QFileInfo(m_CurrentScenePath).fileName()), 4000);
     }
 }
 
@@ -376,50 +524,89 @@ void EditorWindow::OnSaveSceneAs()
         m_CurrentScenePath = filepath;
         Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
         serializer.Serialize(m_CurrentScenePath.toStdString());
+        UpdateWindowTitle();
+        statusBar()->showMessage(QString("Saved %1").arg(QFileInfo(m_CurrentScenePath).fileName()), 4000);
     }
 }
 
 void EditorWindow::OnCompile()
 {
     HRN_CORE_INFO("Compiling GameProject...");
+    statusBar()->showMessage("Compiling GameProject...");
     
     // Stop playback if playing
     if (m_Viewport->GetSceneState() == ViewportWidget::SceneState::Play) {
         m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
+        UpdatePlayStateUI(false);
     }
     
     UnloadGameDLL();
-    
+
+    QString buildDir = QDir(QDir::currentPath()).exists("build-mingw") ? "build-mingw" : "build";
+    QString cmakeExe = QStandardPaths::findExecutable("cmake");
+    if (cmakeExe.isEmpty()) {
+        const QString vsCmake = "C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe";
+        if (QFile::exists(vsCmake)) cmakeExe = vsCmake;
+    }
+
+    if (cmakeExe.isEmpty()) {
+        HRN_CORE_ERROR("CMake executable not found!");
+        statusBar()->showMessage("Compile failed: cmake not found", 5000);
+        return;
+    }
+
     QProcess process;
     process.setWorkingDirectory(QDir::currentPath());
-    process.start("cmake", QStringList() << "--build" << "build" << "--config" << "Debug" << "--target" << "GameProject");
-    
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QString extraPaths = "D:/Qt/Tools/mingw1510_64/bin;C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja";
+    env.insert("PATH", extraPaths + ";" + env.value("PATH"));
+    process.setProcessEnvironment(env);
+
+    process.start(cmakeExe, QStringList() << "--build" << buildDir << "--target" << "GameProject");
     process.waitForFinished(-1);
     
-    if (process.exitCode() == 0) {
+    if (process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0) {
         HRN_CORE_INFO("Compilation successful. Reloading DLL...");
         LoadGameDLL();
+        statusBar()->showMessage("GameProject compiled and reloaded", 4000);
         
-        // Refresh scene
         if (!m_CurrentScenePath.isEmpty()) {
-            OnSaveScene(); // Save current state
-            OnOpenScene(); // Reload to pick up new scripts
+            OnSaveScene();
+            Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
+            serializer.Deserialize(m_CurrentScenePath.toStdString());
+            m_HierarchyPanel->SetContext(m_Viewport->GetScene());
         }
     } else {
         HRN_CORE_ERROR("Compilation failed!");
         HRN_CORE_ERROR("{0}", process.readAllStandardError().toStdString());
+        statusBar()->showMessage("Compilation failed (see log)", 5000);
     }
 }
 
 void EditorWindow::LoadGameDLL()
 {
-    QString dllPath = QDir::currentPath() + "/build/bin/Debug/GameProject.dll";
-    QString copyPath = QDir::currentPath() + "/build/bin/Debug/GameProject_temp.dll";
+    QStringList candidates = {
+        QDir::currentPath() + "/build-mingw/GameProject/GameProject.dll",
+        QDir::currentPath() + "/build/GameProject/GameProject.dll",
+        QDir::currentPath() + "/build/bin/Debug/GameProject.dll",
+        QDir::currentPath() + "/build/bin/Release/GameProject.dll"
+    };
+
+    QString dllPath;
+    for (const QString& candidate : candidates) {
+        if (QFile::exists(candidate)) {
+            dllPath = candidate;
+            break;
+        }
+    }
     
-    if (!QFile::exists(dllPath)) {
-        HRN_CORE_WARN("GameProject.dll not found at {0}", dllPath.toStdString());
+    if (dllPath.isEmpty()) {
+        HRN_CORE_WARN("GameProject.dll not found in build directories.");
         return;
     }
+
+    QFileInfo fi(dllPath);
+    QString copyPath = fi.absolutePath() + "/GameProject_temp.dll";
     
     QFile::remove(copyPath);
     if (QFile::copy(dllPath, copyPath)) {

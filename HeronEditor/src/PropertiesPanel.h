@@ -10,6 +10,7 @@
 #include <QPushButton>
 #include <QComboBox>
 #include <QCheckBox>
+#include <QLabel>
 
 class PropertiesPanel : public QDockWidget
 {
@@ -79,10 +80,16 @@ private:
     QPushButton* m_MeshModelBtn;
     QLabel* m_MeshModelLabel;
 
-    QPushButton* m_AddRigidBodyBtn;
-    QPushButton* m_AddBoxColliderBtn;
-    QPushButton* m_AddScriptBtn;
-    QPushButton* m_AddCameraBtn;
+    QLabel* m_EmptyStateLabel;
+    QPushButton* m_AddComponentBtn;
+    QAction* m_ActAddRigidBody;
+    QAction* m_ActAddBoxCollider;
+    QAction* m_ActAddScript;
+    QAction* m_ActAddCamera;
+    QAction* m_ActAddLight;
+    QAction* m_ActAddSkybox;
+    QAction* m_ActAddAudio;
+    QAction* m_ActAddTerrain;
 
     // Script
     QGroupBox* m_ScriptGroup;
@@ -92,11 +99,9 @@ private:
     QGroupBox* m_LightGroup;
     QPushButton* m_LightColorBtn;
     QLineEdit* m_LightIntensity;
-    QPushButton* m_AddLightBtn;
 
     // Skybox
     QGroupBox* m_SkyboxGroup;
-    QPushButton* m_AddSkyboxBtn;
     QPushButton* m_SkyboxBtnRight;
     QPushButton* m_SkyboxBtnLeft;
     QPushButton* m_SkyboxBtnTop;
@@ -123,7 +128,6 @@ private slots:
 private:
     // Terrain members
     QGroupBox* m_TerrainGroup;
-    QPushButton* m_AddTerrainBtn;
     QPushButton* m_TerrainHeightmapBtn;
     QLabel* m_TerrainHeightmapLabel;
     QPushButton* m_TerrainTextureBtn;
@@ -137,7 +141,6 @@ private:
 private:
     // Audio members
     QGroupBox*   m_AudioGroup;
-    QPushButton* m_AddAudioBtn;
     QPushButton* m_AudioAddTrackBtn;
     QCheckBox*   m_AudioPlayCB;
     QCheckBox*   m_AudioShuffleCB;

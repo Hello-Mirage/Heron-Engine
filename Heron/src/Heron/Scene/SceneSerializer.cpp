@@ -167,6 +167,21 @@ namespace Heron {
 			out << YAML::EndMap;
 		}
 
+		if (entity.HasComponent<AudioComponent>()) {
+			out << YAML::Key << "AudioComponent";
+			out << YAML::BeginMap;
+			auto& ac = entity.GetComponent<AudioComponent>();
+			out << YAML::Key << "Play" << YAML::Value << ac.Play;
+			out << YAML::Key << "Shuffle" << YAML::Value << ac.Shuffle;
+			out << YAML::Key << "Loop" << YAML::Value << ac.Loop;
+			out << YAML::Key << "AudioPaths" << YAML::Value << YAML::BeginSeq;
+			for (const auto& path : ac.AudioPaths) {
+				out << path;
+			}
+			out << YAML::EndSeq;
+			out << YAML::EndMap;
+		}
+
 		if (entity.HasComponent<RelationshipComponent>()) {
 			out << YAML::Key << "RelationshipComponent";
 			out << YAML::BeginMap;
@@ -338,6 +353,20 @@ namespace Heron {
 						std::vector<std::string> paths;
 						for (int i=0; i<6; i++) paths.push_back(sc.TexturePaths[i]);
 						sc.Texture = TextureCube::Create(paths);
+					}
+				}
+
+				auto audioComponent = entity["AudioComponent"];
+				if (audioComponent) {
+					auto& ac = deserializedEntity.AddComponent<AudioComponent>();
+					if (audioComponent["Play"]) ac.Play = audioComponent["Play"].as<bool>();
+					if (audioComponent["Shuffle"]) ac.Shuffle = audioComponent["Shuffle"].as<bool>();
+					if (audioComponent["Loop"]) ac.Loop = audioComponent["Loop"].as<bool>();
+					auto pathsNode = audioComponent["AudioPaths"];
+					if (pathsNode) {
+						for (auto pathNode : pathsNode) {
+							ac.AudioPaths.push_back(pathNode.as<std::string>());
+						}
 					}
 				}
 
