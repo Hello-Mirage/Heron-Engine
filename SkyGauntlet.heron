@@ -1,0 +1,346 @@
+Scene: Untitled
+Entities:
+  - Entity: 20
+    TagComponent:
+      Tag: GameManager
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    NativeScriptComponent:
+      ScriptName: ObstacleSpawner
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 19
+    TagComponent:
+      Tag: MainCamera
+    TransformComponent:
+      Translation: [0, 3.79999995, 6.5]
+      Rotation: [-0.261799395, 0, 0]
+      Scale: [1, 1, 1]
+    NativeScriptComponent:
+      ScriptName: CameraFollow
+    CameraComponent:
+      Primary: true
+      FOV: 58
+      NearClip: 0.100000001
+      FarClip: 1000
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 18
+    TagComponent:
+      Tag: Player
+    TransformComponent:
+      Translation: [0, 0.699999988, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      Type: 4
+      Color: [0.100000001, 0.850000024, 1, 1]
+    RigidBody3DComponent:
+      Type: 2
+      FixedRotation: true
+    BoxCollider3DComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+    NativeScriptComponent:
+      ScriptName: PlayerController
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 17
+    TagComponent:
+      Tag: Crate_6
+    TransformComponent:
+      Translation: [0, 2.70000005, -25]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      Type: 1
+      Color: [1, 0.899999976, 0.300000012, 1]
+    RigidBody3DComponent:
+      Type: 2
+      FixedRotation: false
+    BoxCollider3DComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 16
+    TagComponent:
+      Tag: Crate_5
+    TransformComponent:
+      Translation: [0.550000012, 1.64999998, -25]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      Type: 1
+      Color: [1, 0.75, 0.200000003, 1]
+    RigidBody3DComponent:
+      Type: 2
+      FixedRotation: false
+    BoxCollider3DComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 15
+    TagComponent:
+      Tag: Crate_4
+    TransformComponent:
+      Translation: [-0.550000012, 1.64999998, -25]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      Type: 1
+      Color: [1, 0.75, 0.200000003, 1]
+    RigidBody3DComponent:
+      Type: 2
+      FixedRotation: false
+    BoxCollider3DComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 14
+    TagComponent:
+      Tag: Crate_3
+    TransformComponent:
+      Translation: [1.10000002, 0.600000024, -25]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      Type: 1
+      Color: [0.949999988, 0.550000012, 0.150000006, 1]
+    RigidBody3DComponent:
+      Type: 2
+      FixedRotation: false
+    BoxCollider3DComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 13
+    TagComponent:
+      Tag: Crate_2
+    TransformComponent:
+      Translation: [0, 0.600000024, -25]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      Type: 1
+      Color: [0.949999988, 0.550000012, 0.150000006, 1]
+    RigidBody3DComponent:
+      Type: 2
+      FixedRotation: false
+    BoxCollider3DComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 12
+    TagComponent:
+      Tag: Crate_1
+    TransformComponent:
+      Translation: [-1.10000002, 0.600000024, -25]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      Type: 1
+      Color: [0.949999988, 0.550000012, 0.150000006, 1]
+    RigidBody3DComponent:
+      Type: 2
+      FixedRotation: false
+    BoxCollider3DComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 11
+    TagComponent:
+      Tag: Spinner_2
+    TransformComponent:
+      Translation: [0, 2.20000005, -75]
+      Rotation: [0, 0, 0]
+      Scale: [9, 0.5, 0.5]
+    MeshComponent:
+      Type: 1
+      Color: [0.899999976, 0.200000003, 0.699999988, 1]
+    NativeScriptComponent:
+      ScriptName: RotateScript
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 10
+    TagComponent:
+      Tag: Spinner_1
+    TransformComponent:
+      Translation: [0, 2.20000005, -38]
+      Rotation: [0, 0, 0]
+      Scale: [8, 0.5, 0.5]
+    MeshComponent:
+      Type: 1
+      Color: [1, 0.75, 0.100000001, 1]
+    NativeScriptComponent:
+      ScriptName: RotateScript
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 9
+    TagComponent:
+      Tag: Tower_R
+    TransformComponent:
+      Translation: [8.5, 5, -55]
+      Rotation: [0, 0, 0]
+      Scale: [1.60000002, 10, 1.60000002]
+    MeshComponent:
+      Type: 3
+      Color: [0.25, 0.300000012, 0.400000006, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 8
+    TagComponent:
+      Tag: Tower_L
+    TransformComponent:
+      Translation: [-8.5, 5, -55]
+      Rotation: [0, 0, 0]
+      Scale: [1.60000002, 10, 1.60000002]
+    MeshComponent:
+      Type: 3
+      Color: [0.25, 0.300000012, 0.400000006, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 7
+    TagComponent:
+      Tag: StartGate_Top
+    TransformComponent:
+      Translation: [0, 6.19999981, -15]
+      Rotation: [0, 0, 0]
+      Scale: [13.3999996, 0.800000012, 0.800000012]
+    MeshComponent:
+      Type: 1
+      Color: [0.899999976, 0.300000012, 0.200000003, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 6
+    TagComponent:
+      Tag: StartGate_R
+    TransformComponent:
+      Translation: [6.30000019, 3, -15]
+      Rotation: [0, 0, 0]
+      Scale: [0.699999988, 6, 0.699999988]
+    MeshComponent:
+      Type: 3
+      Color: [0.899999976, 0.300000012, 0.200000003, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 5
+    TagComponent:
+      Tag: StartGate_L
+    TransformComponent:
+      Translation: [-6.30000019, 3, -15]
+      Rotation: [0, 0, 0]
+      Scale: [0.699999988, 6, 0.699999988]
+    MeshComponent:
+      Type: 3
+      Color: [0.899999976, 0.300000012, 0.200000003, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 4
+    TagComponent:
+      Tag: SideWall_R
+    TransformComponent:
+      Translation: [6.5, 0.400000006, -200]
+      Rotation: [0, 0, 0]
+      Scale: [0.400000006, 0.800000012, 450]
+    MeshComponent:
+      Type: 1
+      Color: [0.0799999982, 0.720000029, 0.649999976, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 3
+    TagComponent:
+      Tag: SideWall_L
+    TransformComponent:
+      Translation: [-6.5, 0.400000006, -200]
+      Rotation: [0, 0, 0]
+      Scale: [0.400000006, 0.800000012, 450]
+    MeshComponent:
+      Type: 1
+      Color: [0.0799999982, 0.720000029, 0.649999976, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 2
+    TagComponent:
+      Tag: MainFloor
+    TransformComponent:
+      Translation: [0, 0, -200]
+      Rotation: [0, 0, 0]
+      Scale: [2, 1, 45]
+    MeshComponent:
+      Type: 2
+      Color: [0.129999995, 0.150000006, 0.200000003, 1]
+    BoxCollider3DComponent:
+      HalfSize: [10, 0.200000003, 225]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 1
+    TagComponent:
+      Tag: SunLight
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [-0.87266463, 0.52359879, 0]
+      Scale: [1, 1, 1]
+    LightComponent:
+      Color: [1, 0.920000017, 0.800000012]
+      Intensity: 1.39999998
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 0
+    TagComponent:
+      Tag: Skybox
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyboxComponent:
+      Right: D:/Heron-Engine/Skyboxdefault/r.png
+      Left: D:/Heron-Engine/Skyboxdefault/L.png
+      Top: D:/Heron-Engine/Skyboxdefault/t.png
+      Bottom: D:/Heron-Engine/Skyboxdefault/bottom.png
+      Front: D:/Heron-Engine/Skyboxdefault/f.png
+      Back: D:/Heron-Engine/Skyboxdefault/b.png
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
