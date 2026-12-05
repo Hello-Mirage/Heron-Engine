@@ -1,0 +1,172 @@
+Scene: Untitled
+Entities:
+  - Entity: 10
+    TagComponent:
+      Tag: GameManager
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    NativeScriptComponent:
+      ScriptName: ObstacleSpawner
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 9
+    TagComponent:
+      Tag: MainCamera
+    TransformComponent:
+      Translation: [0, 3.5999999, 6]
+      Rotation: [-0.261799395, 0, 0]
+      Scale: [1, 1, 1]
+    NativeScriptComponent:
+      ScriptName: CameraFollow
+    CameraComponent:
+      Primary: true
+      FOV: 55
+      NearClip: 0.100000001
+      FarClip: 1000
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 8
+    TagComponent:
+      Tag: Player
+    TransformComponent:
+      Translation: [0, 0.600000024, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      Type: 4
+      Color: [0.150000006, 0.800000012, 1, 1]
+    RigidBody3DComponent:
+      Type: 2
+      FixedRotation: true
+    BoxCollider3DComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+    NativeScriptComponent:
+      ScriptName: PlayerController
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 7
+    TagComponent:
+      Tag: GateTop
+    TransformComponent:
+      Translation: [0, 6.19999981, -12]
+      Rotation: [0, 0, 0]
+      Scale: [13.1999998, 0.699999988, 0.699999988]
+    MeshComponent:
+      Type: 1
+      Color: [0.949999988, 0.75, 0.200000003, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 6
+    TagComponent:
+      Tag: GateRight
+    TransformComponent:
+      Translation: [6.19999981, 3, -12]
+      Rotation: [0, 0, 0]
+      Scale: [0.600000024, 6, 0.600000024]
+    MeshComponent:
+      Type: 3
+      Color: [0.949999988, 0.75, 0.200000003, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 5
+    TagComponent:
+      Tag: GateLeft
+    TransformComponent:
+      Translation: [-6.19999981, 3, -12]
+      Rotation: [0, 0, 0]
+      Scale: [0.600000024, 6, 0.600000024]
+    MeshComponent:
+      Type: 3
+      Color: [0.949999988, 0.75, 0.200000003, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 4
+    TagComponent:
+      Tag: RightRail
+    TransformComponent:
+      Translation: [6.4000001, 0.349999994, -180]
+      Rotation: [0, 0, 0]
+      Scale: [0.349999994, 0.699999988, 400]
+    MeshComponent:
+      Type: 1
+      Color: [0.200000003, 0.550000012, 0.949999988, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 3
+    TagComponent:
+      Tag: LeftRail
+    TransformComponent:
+      Translation: [-6.4000001, 0.349999994, -180]
+      Rotation: [0, 0, 0]
+      Scale: [0.349999994, 0.699999988, 400]
+    MeshComponent:
+      Type: 1
+      Color: [0.200000003, 0.550000012, 0.949999988, 1]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 2
+    TagComponent:
+      Tag: Runway
+    TransformComponent:
+      Translation: [0, 0, -180]
+      Rotation: [0, 0, 0]
+      Scale: [1.29999995, 1, 40]
+    MeshComponent:
+      Type: 2
+      Color: [0.159999996, 0.189999998, 0.239999995, 1]
+    BoxCollider3DComponent:
+      HalfSize: [6.5, 0.100000001, 200]
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 1
+    TagComponent:
+      Tag: SunLight
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [-0.785398185, 0.610865235, 0]
+      Scale: [1, 1, 1]
+    LightComponent:
+      Color: [1, 0.949999988, 0.850000024]
+      Intensity: 1.29999995
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []
+  - Entity: 0
+    TagComponent:
+      Tag: Skybox
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyboxComponent:
+      Right: D:/Heron-Engine/Skyboxdefault/r.png
+      Left: D:/Heron-Engine/Skyboxdefault/L.png
+      Top: D:/Heron-Engine/Skyboxdefault/t.png
+      Bottom: D:/Heron-Engine/Skyboxdefault/bottom.png
+      Front: D:/Heron-Engine/Skyboxdefault/f.png
+      Back: D:/Heron-Engine/Skyboxdefault/b.png
+    RelationshipComponent:
+      Parent: 4294967295
+      Children:
+        []

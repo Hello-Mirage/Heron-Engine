@@ -5,12 +5,14 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
 # Find Qt6
-find_package(Qt6 COMPONENTS Core Gui Widgets OpenGLWidgets REQUIRED)
+find_package(Qt6 COMPONENTS Core Gui Widgets OpenGLWidgets Network REQUIRED)
 
 add_executable(HeronEditor
     src/main.cpp
     src/EditorStyle.h
     src/EditorStyle.cpp
+    src/HeronBridgeServer.h
+    src/HeronBridgeServer.cpp
     src/EditorWindow.h
     src/EditorWindow.cpp
     src/ViewportWidget.h
@@ -29,6 +31,7 @@ target_link_libraries(HeronEditor PRIVATE
     Qt6::Gui
     Qt6::Widgets
     Qt6::OpenGLWidgets
+    Qt6::Network
 )
 
 target_compile_options(HeronEditor PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/Zc:__cplusplus /utf-8>)

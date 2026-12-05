@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "heron-engine": {
+      "command": "node",
+      "args": ["D:/Heron-Engine/tools/heron-mcp-server.mjs"]
+    }
+  }
+}

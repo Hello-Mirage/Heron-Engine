@@ -1,5 +1,6 @@
 #include "EditorWindow.h"
 #include "EditorStyle.h"
+#include "HeronBridgeServer.h"
 #include "ViewportWidget.h"
 #include <Heron/Scene/Components.h>
 #include <QLabel>
@@ -84,6 +85,9 @@ EditorWindow::EditorWindow(QWidget *parent)
     m_HierarchyPanel->SetContext(m_Viewport->GetScene());
     connect(m_Viewport, &ViewportWidget::EntitySpawned, m_HierarchyPanel, &SceneHierarchyPanel::UpdateHierarchy);
     connect(m_Viewport, &ViewportWidget::SceneChanged, m_HierarchyPanel, &SceneHierarchyPanel::SetContext);
+
+    m_BridgeServer = new HeronBridgeServer(this, this);
+    m_BridgeServer->Start(45123);
 }
 
 EditorWindow::~EditorWindow()

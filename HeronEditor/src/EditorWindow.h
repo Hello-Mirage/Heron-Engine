@@ -12,11 +12,13 @@ class QFileSystemModel;
 class QTreeView;
 class QTabBar;
 class QLabel;
+class HeronBridgeServer;
 
 class EditorWindow : public QMainWindow
 
 {
     Q_OBJECT
+    friend class HeronBridgeServer;
 
 public:
     EditorWindow(QWidget *parent = nullptr);
@@ -75,4 +77,5 @@ private:
 
     QString m_CurrentScenePath;
     void* m_GameDLLModule = nullptr;
+    HeronBridgeServer* m_BridgeServer = nullptr;
 };

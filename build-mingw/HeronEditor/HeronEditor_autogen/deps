@@ -167,6 +167,8 @@ HeronEditor_autogen/timestamp: \
 	D:/Heron-Engine/HeronEditor/src/EditorStyle.h \
 	D:/Heron-Engine/HeronEditor/src/EditorWindow.cpp \
 	D:/Heron-Engine/HeronEditor/src/EditorWindow.h \
+	D:/Heron-Engine/HeronEditor/src/HeronBridgeServer.cpp \
+	D:/Heron-Engine/HeronEditor/src/HeronBridgeServer.h \
 	D:/Heron-Engine/HeronEditor/src/PropertiesPanel.cpp \
 	D:/Heron-Engine/HeronEditor/src/PropertiesPanel.h \
 	D:/Heron-Engine/HeronEditor/src/SceneHierarchyPanel.cpp \
@@ -177,6 +179,10 @@ HeronEditor_autogen/timestamp: \
 	D:/Heron-Engine/HeronEditor/src/ViewportWidget.h \
 	D:/Heron-Engine/HeronEditor/src/main.cpp \
 	D:/Heron-Engine/build-mingw/HeronEditor/HeronEditor_autogen/moc_predefs.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/QByteArray \
+	D:/qt/6.12.1/mingw_64/include/QtCore/QHash \
+	D:/qt/6.12.1/mingw_64/include/QtCore/QJsonObject \
+	D:/qt/6.12.1/mingw_64/include/QtCore/QObject \
 	D:/qt/6.12.1/mingw_64/include/QtCore/QTimer \
 	D:/qt/6.12.1/mingw_64/include/QtCore/q17memory.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/q20bit.h \
@@ -206,6 +212,9 @@ HeronEditor_autogen/timestamp: \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qbytearrayalgorithms.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qbytearraylist.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qbytearrayview.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/qcalendar.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/qcborcommon.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/qcborvalue.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qchar.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qcheckedint_impl.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qcompare.h \
@@ -220,6 +229,7 @@ HeronEditor_autogen/timestamp: \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qcontiguouscache.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qdarwinhelpers.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qdatastream.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/qdatetime.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qdeadlinetimer.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qdebug.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qendian.h \
@@ -240,6 +250,10 @@ HeronEditor_autogen/timestamp: \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qitemselectionmodel.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qiterable.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qiterator.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/qjsondocument.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/qjsonobject.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/qjsonparseerror.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/qjsonvalue.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qlatin1stringview.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qline.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qlist.h \
@@ -313,6 +327,7 @@ HeronEditor_autogen/timestamp: \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qtypes.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qurl.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qutf8stringview.h \
+	D:/qt/6.12.1/mingw_64/include/QtCore/quuid.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qvariant.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qvarlengtharray.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/qversiontagging.h \
@@ -355,6 +370,15 @@ HeronEditor_autogen/timestamp: \
 	D:/qt/6.12.1/mingw_64/include/QtGui/qvalidator.h \
 	D:/qt/6.12.1/mingw_64/include/QtGui/qwindowdefs.h \
 	D:/qt/6.12.1/mingw_64/include/QtGui/qwindowdefs_win.h \
+	D:/qt/6.12.1/mingw_64/include/QtNetwork/QTcpServer \
+	D:/qt/6.12.1/mingw_64/include/QtNetwork/QTcpSocket \
+	D:/qt/6.12.1/mingw_64/include/QtNetwork/qabstractsocket.h \
+	D:/qt/6.12.1/mingw_64/include/QtNetwork/qhostaddress.h \
+	D:/qt/6.12.1/mingw_64/include/QtNetwork/qtcpserver.h \
+	D:/qt/6.12.1/mingw_64/include/QtNetwork/qtcpsocket.h \
+	D:/qt/6.12.1/mingw_64/include/QtNetwork/qtnetwork-config.h \
+	D:/qt/6.12.1/mingw_64/include/QtNetwork/qtnetworkexports.h \
+	D:/qt/6.12.1/mingw_64/include/QtNetwork/qtnetworkglobal.h \
 	D:/qt/6.12.1/mingw_64/include/QtOpenGLWidgets/QOpenGLWidget \
 	D:/qt/6.12.1/mingw_64/include/QtOpenGLWidgets/qopenglwidget.h \
 	D:/qt/6.12.1/mingw_64/include/QtOpenGLWidgets/qtopenglwidgetsexports.h \
@@ -567,6 +591,36 @@ HeronEditor_autogen/timestamp: \
 	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6GuiTools/Qt6GuiToolsTargets.cmake \
 	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6GuiTools/Qt6GuiToolsTargetsPrecheck.cmake \
 	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6GuiTools/Qt6GuiToolsVersionlessTargets.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkAdditionalTargetInfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkConfig.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkConfigVersion.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkConfigVersionImpl.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkDependencies.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkPlugins.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkTargets-relwithdebinfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkTargets.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkTargetsPrecheck.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6NetworkVersionlessAliasTargets.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QNLMNIPluginAdditionalTargetInfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QNLMNIPluginConfig.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QNLMNIPluginTargets-relwithdebinfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QNLMNIPluginTargets.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QNLMNIPluginTargetsPrecheck.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QSchannelBackendPluginAdditionalTargetInfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QSchannelBackendPluginConfig.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QSchannelBackendPluginTargets-relwithdebinfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QSchannelBackendPluginTargets.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QSchannelBackendPluginTargetsPrecheck.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendCertOnlyPluginAdditionalTargetInfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendCertOnlyPluginConfig.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendCertOnlyPluginTargets-relwithdebinfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendCertOnlyPluginTargets.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendCertOnlyPluginTargetsPrecheck.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendOpenSSLPluginAdditionalTargetInfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendOpenSSLPluginConfig.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendOpenSSLPluginTargets-relwithdebinfo.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendOpenSSLPluginTargets.cmake \
+	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6Network/Qt6QTlsBackendOpenSSLPluginTargetsPrecheck.cmake \
 	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6OpenGL/Qt6OpenGLAdditionalTargetInfo.cmake \
 	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6OpenGL/Qt6OpenGLConfig.cmake \
 	D:/qt/6.12.1/mingw_64/lib/cmake/Qt6OpenGL/Qt6OpenGLConfigVersion.cmake \

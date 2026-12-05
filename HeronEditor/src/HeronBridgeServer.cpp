@@ -1,0 +1,492 @@
+#include "HeronBridgeServer.h"
+#include "EditorWindow.h"
+#include "ViewportWidget.h"
+#include "SceneHierarchyPanel.h"
+#include "PropertiesPanel.h"
+
+#include <Heron/Core/Log.h>
+#include <Heron/Scene/Scene.h>
+#include <Heron/Scene/Entity.h>
+#include <Heron/Scene/Components.h>
+#include <Heron/Scene/SceneSerializer.h>
+#include <Heron/Scripting/ScriptRegistry.h>
+#include <Heron/Renderer/Texture.h>
+
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTabBar>
+#include <QStatusBar>
+#include <QFileInfo>
+#include <glm/glm.hpp>
+
+HeronBridgeServer::HeronBridgeServer(EditorWindow* window, QObject* parent)
+    : QObject(parent), m_Window(window)
+{
+    connect(&m_Server, &QTcpServer::newConnection, this, &HeronBridgeServer::OnNewConnection);
+}
+
+bool HeronBridgeServer::Start(quint16 port)
+{
+    if (!m_Server.listen(QHostAddress::LocalHost, port)) {
+        HRN_CORE_WARN("HeronBridgeServer: Failed to listen on 127.0.0.1:{0} - {1}", port, m_Server.errorString().toStdString());
+        return false;
+    }
+    HRN_CORE_INFO("HeronBridgeServer: Listening on http://127.0.0.1:{0}", port);
+    return true;
+}
+
+void HeronBridgeServer::OnNewConnection()
+{
+    while (QTcpSocket* socket = m_Server.nextPendingConnection()) {
+        m_Buffers[socket] = QByteArray();
+        connect(socket, &QTcpSocket::readyRead, this, &HeronBridgeServer::OnReadyRead);
+        connect(socket, &QTcpSocket::disconnected, this, &HeronBridgeServer::OnDisconnected);
+    }
+}
+
+void HeronBridgeServer::OnDisconnected()
+{
+    QTcpSocket* socket = qobject_cast<QTcpSocket*>(sender());
+    if (!socket) return;
+    m_Buffers.remove(socket);
+    socket->deleteLater();
+}
+
+void HeronBridgeServer::OnReadyRead()
+{
+    QTcpSocket* socket = qobject_cast<QTcpSocket*>(sender());
+    if (!socket) return;
+
+    QByteArray& buf = m_Buffers[socket];
+    buf.append(socket->readAll());
+
+    int headerEnd = buf.indexOf("\r\n\r\n");
+    if (headerEnd < 0) return;
+
+    QByteArray headerBytes = buf.left(headerEnd);
+    QList<QByteArray> lines = headerBytes.split('\n');
+    if (lines.isEmpty()) return;
+
+    QList<QByteArray> reqLine = lines[0].trimmed().split(' ');
+    if (reqLine.size() < 2) return;
+
+    QString method = QString::fromUtf8(reqLine[0]).toUpper();
+    QString path = QString::fromUtf8(reqLine[1]);
+    int qIdx = path.indexOf('?');
+    if (qIdx >= 0) path = path.left(qIdx);
+
+    int contentLength = 0;
+    for (int i = 1; i < lines.size(); ++i) {
+        QByteArray line = lines[i].trimmed();
+        int colon = line.indexOf(':');
+        if (colon > 0) {
+            QString key = QString::fromUtf8(line.left(colon)).trimmed().toLower();
+            if (key == "content-length") {
+                contentLength = line.mid(colon + 1).trimmed().toInt();
+            }
+        }
+    }
+
+    int bodyStart = headerEnd + 4;
+    if (buf.size() < bodyStart + contentLength) {
+        return; // Wait for rest of body
+    }
+
+    QByteArray bodyBytes = buf.mid(bodyStart, contentLength);
+    buf.remove(0, bodyStart + contentLength);
+
+    QJsonObject bodyJson;
+    if (!bodyBytes.isEmpty()) {
+        QJsonDocument doc = QJsonDocument::fromJson(bodyBytes);
+        if (doc.isObject()) bodyJson = doc.object();
+    }
+
+    int statusCode = 200;
+    QJsonObject response = HandleRequest(method, path, bodyJson, statusCode);
+    SendHttpResponse(socket, statusCode, response);
+}
+
+void HeronBridgeServer::SendHttpResponse(QTcpSocket* socket, int statusCode, const QJsonObject& json)
+{
+    QByteArray payload = QJsonDocument(json).toJson(QJsonDocument::Compact);
+    QByteArray statusText = (statusCode == 200) ? "OK" : (statusCode == 404 ? "Not Found" : "Bad Request");
+
+    QByteArray resp;
+    resp.append("HTTP/1.1 " + QByteArray::number(statusCode) + " " + statusText + "\r\n");
+    resp.append("Content-Type: application/json\r\n");
+    resp.append("Content-Length: " + QByteArray::number(payload.size()) + "\r\n");
+    resp.append("Connection: close\r\n");
+    resp.append("\r\n");
+    resp.append(payload);
+
+    socket->write(resp);
+    socket->flush();
+    socket->disconnectFromHost();
+}
+
+static Heron::Entity FindEntityFromRequest(Heron::Scene* scene, const QJsonObject& body)
+{
+    if (!scene) return {};
+    if (body.contains("id")) {
+        entt::entity id = (entt::entity)(uint32_t)body.value("id").toInt(-1);
+        if (scene->GetRegistry().valid(id)) {
+            return Heron::Entity{ id, scene };
+        }
+    }
+    if (body.contains("name")) {
+        return scene->FindEntityByName(body.value("name").toString().toStdString());
+    }
+    return {};
+}
+
+static QJsonArray Vec3ToJson(const float v[3])
+{
+    return QJsonArray{ v[0], v[1], v[2] };
+}
+
+static void ReadVec3(const QJsonArray& arr, float out[3])
+{
+    if (arr.size() >= 3) {
+        out[0] = (float)arr[0].toDouble(out[0]);
+        out[1] = (float)arr[1].toDouble(out[1]);
+        out[2] = (float)arr[2].toDouble(out[2]);
+    }
+}
+
+static QString PrimitiveToString(Heron::PrimitiveType type)
+{
+    switch (type) {
+        case Heron::PrimitiveType::Cube:     return "Cube";
+        case Heron::PrimitiveType::Plane:    return "Plane";
+        case Heron::PrimitiveType::Cylinder: return "Cylinder";
+        case Heron::PrimitiveType::Sphere:   return "Sphere";
+        case Heron::PrimitiveType::Custom:   return "Custom";
+        default:                             return "None";
+    }
+}
+
+static Heron::PrimitiveType StringToPrimitive(const QString& s)
+{
+    QString lower = s.trimmed().toLower();
+    if (lower == "cube")     return Heron::PrimitiveType::Cube;
+    if (lower == "plane")    return Heron::PrimitiveType::Plane;
+    if (lower == "cylinder") return Heron::PrimitiveType::Cylinder;
+    if (lower == "sphere")   return Heron::PrimitiveType::Sphere;
+    if (lower == "custom")   return Heron::PrimitiveType::Custom;
+    return Heron::PrimitiveType::None;
+}
+
+QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QString& path, const QJsonObject& body, int& outStatusCode)
+{
+    Heron::Scene* scene = m_Window->m_Viewport->GetScene();
+
+    if (method == "GET" && path == "/status") {
+        QJsonObject res;
+        res["ok"] = true;
+        res["state"] = (m_Window->m_Viewport->GetSceneState() == ViewportWidget::SceneState::Play) ? "Play" : "Edit";
+        res["viewMode"] = (m_Window->m_Viewport->GetViewMode() == ViewportWidget::ViewMode::Game) ? "Game" : "Scene";
+        res["scenePath"] = m_Window->m_CurrentScenePath;
+        int count = 0;
+        if (scene) {
+            auto view = scene->GetRegistry().view<Heron::TagComponent>();
+            for (auto e : view) { (void)e; count++; }
+        }
+        res["entityCount"] = count;
+        return res;
+    }
+
+    if (method == "GET" && path == "/scripts") {
+        QJsonArray arr;
+        for (const auto& name : Heron::ScriptRegistry::GetRegisteredNames()) {
+            arr.append(QString::fromStdString(name));
+        }
+        return QJsonObject{ {"ok", true}, {"scripts", arr} };
+    }
+
+    if (method == "GET" && path == "/scene") {
+        QJsonArray entities;
+        if (scene) {
+            auto& reg = scene->GetRegistry();
+            auto view = reg.view<Heron::TagComponent>();
+            for (auto e : view) {
+                Heron::Entity ent{ e, scene };
+                QJsonObject obj;
+                obj["id"] = (qint64)(uint32_t)e;
+                obj["name"] = QString::fromStdString(ent.GetComponent<Heron::TagComponent>().Tag);
+
+                if (ent.HasComponent<Heron::TransformComponent>()) {
+                    auto& tc = ent.GetComponent<Heron::TransformComponent>();
+                    obj["position"] = Vec3ToJson(tc.Translation);
+                    obj["rotationDeg"] = QJsonArray{
+                        glm::degrees(tc.Rotation[0]),
+                        glm::degrees(tc.Rotation[1]),
+                        glm::degrees(tc.Rotation[2])
+                    };
+                    obj["scale"] = Vec3ToJson(tc.Scale);
+                }
+
+                QJsonArray comps;
+                if (ent.HasComponent<Heron::MeshComponent>()) {
+                    auto& mc = ent.GetComponent<Heron::MeshComponent>();
+                    comps.append("Mesh:" + PrimitiveToString(mc.Type));
+                }
+                if (ent.HasComponent<Heron::RigidBody3DComponent>()) comps.append("RigidBody3D");
+                if (ent.HasComponent<Heron::BoxCollider3DComponent>()) comps.append("BoxCollider3D");
+                if (ent.HasComponent<Heron::CameraComponent>()) comps.append("Camera");
+                if (ent.HasComponent<Heron::LightComponent>()) comps.append("Light");
+                if (ent.HasComponent<Heron::SkyboxComponent>()) comps.append("Skybox");
+                if (ent.HasComponent<Heron::AudioComponent>()) comps.append("Audio");
+                if (ent.HasComponent<Heron::TerrainComponent>()) comps.append("Terrain");
+                if (ent.HasComponent<Heron::NativeScriptComponent>()) {
+                    auto& nsc = ent.GetComponent<Heron::NativeScriptComponent>();
+                    comps.append("Script:" + QString::fromStdString(nsc.ScriptName));
+                }
+                obj["components"] = comps;
+                entities.append(obj);
+            }
+        }
+        return QJsonObject{ {"ok", true}, {"entities", entities} };
+    }
+
+    if (method == "POST" && path == "/entity/create") {
+        if (!scene) {
+            outStatusCode = 400;
+            return QJsonObject{ {"ok", false}, {"error", "No active scene"} };
+        }
+        QString name = body.value("name").toString("Entity");
+        Heron::Entity ent = scene->CreateEntity(name.toStdString());
+
+        auto& tc = ent.GetComponent<Heron::TransformComponent>();
+        if (body.contains("position") && body["position"].isArray()) ReadVec3(body["position"].toArray(), tc.Translation);
+        if (body.contains("rotationDeg") && body["rotationDeg"].isArray()) {
+            float deg[3] = { 0, 0, 0 };
+            ReadVec3(body["rotationDeg"].toArray(), deg);
+            tc.Rotation[0] = glm::radians(deg[0]);
+            tc.Rotation[1] = glm::radians(deg[1]);
+            tc.Rotation[2] = glm::radians(deg[2]);
+        }
+        if (body.contains("scale") && body["scale"].isArray()) ReadVec3(body["scale"].toArray(), tc.Scale);
+
+        QString primStr = body.value("primitive").toString("None");
+        Heron::PrimitiveType prim = StringToPrimitive(primStr);
+        if (prim != Heron::PrimitiveType::None) {
+            auto& mc = ent.AddComponent<Heron::MeshComponent>(prim);
+            if (body.contains("color") && body["color"].isArray()) {
+                QJsonArray ca = body["color"].toArray();
+                for (int i = 0; i < 4 && i < ca.size(); ++i) mc.Color[i] = (float)ca[i].toDouble(mc.Color[i]);
+            }
+            if (body.contains("modelPath")) mc.ModelPath = body.value("modelPath").toString().toStdString();
+            if (body.contains("texturePath")) {
+                mc.TexturePath = body.value("texturePath").toString().toStdString();
+                if (!mc.TexturePath.empty()) mc.Texture = Heron::Texture2D::Create(mc.TexturePath);
+            }
+        }
+
+        m_Window->m_HierarchyPanel->UpdateHierarchy();
+        m_Window->m_Viewport->SetSelectedEntity(ent);
+        m_Window->m_PropertiesPanel->SetEntity(ent);
+        m_Window->m_Viewport->update();
+
+        return QJsonObject{
+            {"ok", true},
+            {"id", (qint64)(uint32_t)(entt::entity)ent},
+            {"name", QString::fromStdString(ent.GetComponent<Heron::TagComponent>().Tag)}
+        };
+    }
+
+    if (method == "POST" && path == "/entity/delete") {
+        Heron::Entity ent = FindEntityFromRequest(scene, body);
+        if (!ent) {
+            outStatusCode = 404;
+            return QJsonObject{ {"ok", false}, {"error", "Entity not found"} };
+        }
+        scene->DestroyEntity(ent);
+        m_Window->m_Viewport->SetSelectedEntity({});
+        m_Window->m_PropertiesPanel->SetEntity({});
+        m_Window->m_HierarchyPanel->UpdateHierarchy();
+        m_Window->m_Viewport->update();
+        return QJsonObject{ {"ok", true} };
+    }
+
+    if (method == "POST" && path == "/entity/select") {
+        Heron::Entity ent = FindEntityFromRequest(scene, body);
+        if (!ent) {
+            outStatusCode = 404;
+            return QJsonObject{ {"ok", false}, {"error", "Entity not found"} };
+        }
+        m_Window->m_Viewport->SetSelectedEntity(ent);
+        m_Window->m_PropertiesPanel->SetEntity(ent);
+        return QJsonObject{ {"ok", true} };
+    }
+
+    if (method == "POST" && path == "/entity/transform") {
+        Heron::Entity ent = FindEntityFromRequest(scene, body);
+        if (!ent) {
+            outStatusCode = 404;
+            return QJsonObject{ {"ok", false}, {"error", "Entity not found"} };
+        }
+        auto& tc = ent.GetComponent<Heron::TransformComponent>();
+        if (body.contains("position") && body["position"].isArray()) ReadVec3(body["position"].toArray(), tc.Translation);
+        if (body.contains("rotationDeg") && body["rotationDeg"].isArray()) {
+            float deg[3] = { glm::degrees(tc.Rotation[0]), glm::degrees(tc.Rotation[1]), glm::degrees(tc.Rotation[2]) };
+            ReadVec3(body["rotationDeg"].toArray(), deg);
+            tc.Rotation[0] = glm::radians(deg[0]);
+            tc.Rotation[1] = glm::radians(deg[1]);
+            tc.Rotation[2] = glm::radians(deg[2]);
+        }
+        if (body.contains("scale") && body["scale"].isArray()) ReadVec3(body["scale"].toArray(), tc.Scale);
+
+        m_Window->m_PropertiesPanel->UpdateValues();
+        m_Window->m_Viewport->update();
+        return QJsonObject{ {"ok", true} };
+    }
+
+    if (method == "POST" && path == "/entity/component") {
+        Heron::Entity ent = FindEntityFromRequest(scene, body);
+        if (!ent) {
+            outStatusCode = 404;
+            return QJsonObject{ {"ok", false}, {"error", "Entity not found"} };
+        }
+        QString comp = body.value("component").toString().trimmed();
+        QJsonObject props = body.value("properties").toObject();
+
+        if (comp == "RigidBody3D") {
+            auto& rb = ent.HasComponent<Heron::RigidBody3DComponent>()
+                ? ent.GetComponent<Heron::RigidBody3DComponent>()
+                : ent.AddComponent<Heron::RigidBody3DComponent>();
+            QString typeStr = props.value("type").toString("Dynamic").toLower();
+            rb.Type = (typeStr == "static") ? b3_staticBody : b3_dynamicBody;
+            if (props.contains("fixedRotation")) rb.FixedRotation = props.value("fixedRotation").toBool();
+        } else if (comp == "BoxCollider3D") {
+            auto& bc = ent.HasComponent<Heron::BoxCollider3DComponent>()
+                ? ent.GetComponent<Heron::BoxCollider3DComponent>()
+                : ent.AddComponent<Heron::BoxCollider3DComponent>();
+            if (props.contains("size") && props["size"].isArray()) {
+                float s[3] = { 1, 1, 1 };
+                ReadVec3(props["size"].toArray(), s);
+                bc.HalfSize[0] = s[0] * 0.5f;
+                bc.HalfSize[1] = s[1] * 0.5f;
+                bc.HalfSize[2] = s[2] * 0.5f;
+            }
+        } else if (comp == "Camera") {
+            auto& cc = ent.HasComponent<Heron::CameraComponent>()
+                ? ent.GetComponent<Heron::CameraComponent>()
+                : ent.AddComponent<Heron::CameraComponent>();
+            if (props.contains("primary")) cc.Primary = props.value("primary").toBool();
+            if (props.contains("fov")) cc.FOV = (float)props.value("fov").toDouble(cc.FOV);
+            if (props.contains("nearClip")) cc.NearClip = (float)props.value("nearClip").toDouble(cc.NearClip);
+            if (props.contains("farClip")) cc.FarClip = (float)props.value("farClip").toDouble(cc.FarClip);
+        } else if (comp == "Light") {
+            auto& lc = ent.HasComponent<Heron::LightComponent>()
+                ? ent.GetComponent<Heron::LightComponent>()
+                : ent.AddComponent<Heron::LightComponent>();
+            if (props.contains("intensity")) lc.Intensity = (float)props.value("intensity").toDouble(lc.Intensity);
+            if (props.contains("color") && props["color"].isArray()) ReadVec3(props["color"].toArray(), lc.Color);
+        } else if (comp == "NativeScript") {
+            auto& nsc = ent.HasComponent<Heron::NativeScriptComponent>()
+                ? ent.GetComponent<Heron::NativeScriptComponent>()
+                : ent.AddComponent<Heron::NativeScriptComponent>();
+            if (props.contains("scriptName")) nsc.ScriptName = props.value("scriptName").toString().toStdString();
+        } else if (comp == "Skybox") {
+            auto& sc = ent.HasComponent<Heron::SkyboxComponent>()
+                ? ent.GetComponent<Heron::SkyboxComponent>()
+                : ent.AddComponent<Heron::SkyboxComponent>();
+            sc.TexturePaths[0] = props.value("right").toString("D:/Heron-Engine/Skyboxdefault/r.png").toStdString();
+            sc.TexturePaths[1] = props.value("left").toString("D:/Heron-Engine/Skyboxdefault/L.png").toStdString();
+            sc.TexturePaths[2] = props.value("top").toString("D:/Heron-Engine/Skyboxdefault/t.png").toStdString();
+            sc.TexturePaths[3] = props.value("bottom").toString("D:/Heron-Engine/Skyboxdefault/bottom.png").toStdString();
+            sc.TexturePaths[4] = props.value("front").toString("D:/Heron-Engine/Skyboxdefault/f.png").toStdString();
+            sc.TexturePaths[5] = props.value("back").toString("D:/Heron-Engine/Skyboxdefault/b.png").toStdString();
+            sc.Texture = nullptr;
+        } else if (comp == "Audio") {
+            auto& ac = ent.HasComponent<Heron::AudioComponent>()
+                ? ent.GetComponent<Heron::AudioComponent>()
+                : ent.AddComponent<Heron::AudioComponent>();
+            if (props.contains("play")) ac.Play = props.value("play").toBool();
+            if (props.contains("shuffle")) ac.Shuffle = props.value("shuffle").toBool();
+            if (props.contains("loop")) ac.Loop = props.value("loop").toBool();
+            if (props.contains("paths") && props["paths"].isArray()) {
+                ac.AudioPaths.clear();
+                for (const auto& v : props["paths"].toArray()) ac.AudioPaths.push_back(v.toString().toStdString());
+            }
+        } else if (comp == "Terrain") {
+            auto& tc = ent.HasComponent<Heron::TerrainComponent>()
+                ? ent.GetComponent<Heron::TerrainComponent>()
+                : ent.AddComponent<Heron::TerrainComponent>();
+            if (props.contains("size")) tc.Size = (float)props.value("size").toDouble(tc.Size);
+            if (props.contains("heightScale")) tc.HeightScale = (float)props.value("heightScale").toDouble(tc.HeightScale);
+            if (props.contains("resolution")) tc.Resolution = props.value("resolution").toInt(tc.Resolution);
+            if (props.contains("textureTiling")) tc.TextureTiling = (float)props.value("textureTiling").toDouble(tc.TextureTiling);
+            tc.Mesh = nullptr;
+        } else {
+            outStatusCode = 400;
+            return QJsonObject{ {"ok", false}, {"error", "Unknown component: " + comp} };
+        }
+
+        m_Window->m_PropertiesPanel->SetEntity(ent);
+        m_Window->m_Viewport->update();
+        return QJsonObject{ {"ok", true} };
+    }
+
+    if (method == "POST" && path == "/scene/new") {
+        m_Window->OnNewScene();
+        return QJsonObject{ {"ok", true} };
+    }
+
+    if (method == "POST" && path == "/scene/open") {
+        QString filePath = body.value("path").toString();
+        if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
+            outStatusCode = 400;
+            return QJsonObject{ {"ok", false}, {"error", "Scene file not found"} };
+        }
+        m_Window->OnNewScene();
+        Heron::SceneSerializer serializer(m_Window->m_Viewport->GetSceneRef());
+        serializer.Deserialize(filePath.toStdString());
+        m_Window->m_CurrentScenePath = filePath;
+        m_Window->m_HierarchyPanel->SetContext(m_Window->m_Viewport->GetScene());
+        m_Window->m_PropertiesPanel->SetEntity({});
+        m_Window->UpdateWindowTitle();
+        return QJsonObject{ {"ok", true}, {"path", filePath} };
+    }
+
+    if (method == "POST" && path == "/scene/save") {
+        QString filePath = body.value("path").toString(m_Window->m_CurrentScenePath);
+        if (filePath.isEmpty()) {
+            outStatusCode = 400;
+            return QJsonObject{ {"ok", false}, {"error", "No scene path provided"} };
+        }
+        Heron::SceneSerializer serializer(m_Window->m_Viewport->GetSceneRef());
+        serializer.Serialize(filePath.toStdString());
+        m_Window->m_CurrentScenePath = filePath;
+        m_Window->UpdateWindowTitle();
+        m_Window->statusBar()->showMessage(QString("Saved %1").arg(QFileInfo(filePath).fileName()), 4000);
+        return QJsonObject{ {"ok", true}, {"path", filePath} };
+    }
+
+    if (method == "POST" && path == "/editor/play") {
+        m_Window->m_Viewport->SetSceneState(ViewportWidget::SceneState::Play);
+        m_Window->UpdatePlayStateUI(true);
+        return QJsonObject{ {"ok", true}, {"state", "Play"} };
+    }
+
+    if (method == "POST" && path == "/editor/stop") {
+        m_Window->m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
+        m_Window->UpdatePlayStateUI(false);
+        return QJsonObject{ {"ok", true}, {"state", "Edit"} };
+    }
+
+    if (method == "POST" && path == "/editor/view") {
+        QString mode = body.value("mode").toString("Scene").toLower();
+        m_Window->m_ViewTabBar->setCurrentIndex(mode == "game" ? 1 : 0);
+        return QJsonObject{ {"ok", true}, {"viewMode", mode == "game" ? "Game" : "Scene"} };
+    }
+
+    if (method == "POST" && path == "/editor/compile") {
+        m_Window->OnCompile();
+        return QJsonObject{ {"ok", true} };
+    }
+
+    outStatusCode = 404;
+    return QJsonObject{ {"ok", false}, {"error", "Unknown endpoint: " + method + " " + path} };
+}
