@@ -1,54 +1,116 @@
 # Heron Engine
 
-Heron Engine is a standalone, lightweight 3D game engine and editor built from scratch in C++. It is designed to be highly modular and independent, with a core focus on performance, ease of use, and native C++ game logic integration.
+Heron Engine is a standalone, lightweight 3D game engine and scene editor built in C++20. It features a modular core (`Heron`), a Qt 6 studio editor (`HeronEditor`), hot-reloadable native C++ gameplay scripting (`GameProject`), Box3D rigid-body and heightfield physics, and a live **Model Context Protocol (MCP)** bridge for agentic game creation with Antigravity.
 
-## Architecture and Core Systems
+---
 
-The engine is built around a standard Entry Point, Application, and Layer Stack architecture, providing a clean separation between the engine core and the client application.
+## Key Features & Recent Updates
 
-### Graphics and Rendering
-*   **Dual API Support:** The rendering system features a flexible abstraction layer supporting both **OpenGL 3.3** and **Vulkan**.
-*   **Vulkan Architecture:** Fully implements a modern Vulkan rendering pipeline using Uniform Buffer Objects (UBOs) for global scene data (ViewProjection, Lighting) and optimized Push Constants (strictly within 128-byte limits) for per-entity data (Model Matrix, Color).
-*   **ImGui Integration:** The Editor interface is built using Dear ImGui, rendering directly to an API-agnostic Framebuffer (the Viewport) rather than the main application window, enabling a modern docked editor layout.
-*   **Renderer API:** Encapsulates Vertex Arrays, Vertex Buffers, Index Buffers, Shaders, and Graphics Contexts, allowing seamless switching between OpenGL and Vulkan implementations.
+### Studio Editor UI (`HeronEditor`)
+- **Dark Slate Studio Theme:** Styled Qt 6 interface (`EditorStyle`) with custom `QPainter` vector icons, a centered Play/Stop transport bar, live `EDIT` / `PLAYING` state badge, `Scene` / `Game` viewport switcher, and status bar.
+- **Scene Hierarchy Panel:** Live entity search filter, `+` quick-create menu (Empty Entity, Cube, Plane, Sphere, Camera, Point Light), context menu, and drag-and-drop parent-child reparenting (`RelationshipComponent`).
+- **Properties Inspector:** Empty-selection placeholder, color-coded `X` / `Y` / `Z` horizontal Transform and Box Collider rows, hex-labeled color pickers, and a unified `Add Component` menu.
+- **Terrain Sculptor:** Dockable 2x2 sculpting brush grid (`Raise`, `Lower`, `Flatten`, `Smooth`) with adjustable brush size and strength.
+- **Content Browser:** Clean project file tree rooted to the active workspace or opened project directory.
 
-### Scene and Entity Component System (ECS)
-*   **EnTT Integration:** Heron Engine uses the `entt` library for a robust, high-performance Entity Component System.
-*   **Standard Components:** Built-in support for `TagComponent`, `TransformComponent`, `MeshComponent`, and Physics/Scripting components.
+### Antigravity AI / MCP Integration
+- **Live Editor Bridge (`HeronBridgeServer`):** Embedded HTTP+JSON server inside `HeronEditor` listening on `http://127.0.0.1:45123` on the Qt main thread.
+- **Stdio MCP Server (`tools/heron-mcp-server.mjs`):** Zero-dependency Node.js MCP server exposing 16 tools so Antigravity can inspect scenes, spawn entities, configure physics/lighting/cameras/audio/skyboxes, compile `GameProject` scripts, save `.heron` scenes, and start/stop Play mode live.
+- **Workspace Skill:** `.gemini/skills/heron-game-builder/SKILL.md` documents the engine workflow for AI-assisted level and gameplay creation.
 
-### Native C++ Scripting
-*   **ScriptableEntity:** A pure C++ scripting system. Game logic is written by subclassing `Heron::ScriptableEntity` with virtual `OnCreate`, `OnUpdate`, and `OnDestroy` lifecycle methods.
-*   **ScriptRegistry:** A macro-driven factory registry (`HERON_REGISTER_SCRIPT`) that automatically exposes compiled C++ scripts to the Editor UI without requiring external dependencies (like Lua or Mono).
-*   **Editor Hookup:** Scripts can be attached directly to entities via the Properties panel and are instantiated automatically during the runtime simulation loop.
+### Graphics, Physics, Audio & Scripting
+- **Rendering:** Dual OpenGL / Vulkan abstraction (`RenderCommand`, `Shader`, `VertexArray`, `Texture`), procedural primitives (`Cube`, `Plane`, `Cylinder`, `Sphere`), custom `.obj` loading (`tinyobjloader`), directional lighting (`LightComponent`), and cubemap skyboxes (`SkyboxComponent`).
+- **Terrain:** Procedural and heightmap-driven terrain generation (`TerrainGenerator`) with Box3D heightfield collision and live viewport sculpting.
+- **Physics:** Erin Catto's **Box3D** (`RigidBody3DComponent`, `BoxCollider3DComponent`, static terrain heightfields).
+- **Audio:** **miniaudio** (`AudioSystem`, `AudioComponent`) supporting multi-track playlists, Play, Shuffle, Loop, and full `.heron` YAML serialization.
+- **Native C++ Scripting:** Subclass `Heron::ScriptableEntity` and register with `HERON_REGISTER_SCRIPT(MyScript)`. Compile and hot-reload `GameProject.dll` directly from the editor (`Ctrl+B` or **Compile**).
+- **Serialization:** Human-readable YAML `.heron` scenes (`SceneSerializer` via `yaml-cpp`).
 
-### Physics Simulation
-*   **Box3D Integration:** The engine utilizes Erin Catto's Box3D for rigorous rigid body dynamics and collision detection.
-*   **Components:** Support for `RigidBody3DComponent` (Static, Kinematic, Dynamic) and `BoxCollider3DComponent`.
-*   **Script Sync:** The runtime loop automatically synchronizes `TransformComponent` modifications made by Native Scripts into the Box3D physics engine before stepping the simulation, allowing scripts to seamlessly interact with physics bodies.
+---
 
-### Project Management and Serialization
-*   **YAML-CPP:** Scene serialization is handled via `yaml-cpp`.
-*   **Scene Saving/Loading:** The entire state of a scene (Entities, Components, Physics data, and attached Scripts) can be saved to `.heron` files.
-*   **Automated Project Workflow:** Creating or opening a project automatically points the Content Browser to the project directory and manages a persistent `essentials/main.heron` file, ensuring seamless editor startup.
+## Prerequisites
 
-## Dependencies
+- **OS:** Windows 10/11 (x64)
+- **Compiler & Build Tools:**
+  - **MinGW-w64** (tested with GCC 15.1.0 from Qt Tools) + **Ninja** *(recommended when using the MinGW Qt kit)*, or **MSVC** (Visual Studio 2022/2026) with an MSVC Qt kit
+  - **CMake 3.20+**
+- **Qt 6:** `Qt6Core`, `Qt6Gui`, `Qt6Widgets`, `Qt6OpenGLWidgets`, `Qt6Network` (e.g., `D:\Qt\6.12.1\mingw_64`)
+- **Vulkan SDK:** Installed locally (e.g., `D:\vulkan`). Update `VULKAN_SDK_PATH` in `Heron/CMakeLists.txt` if installed elsewhere.
+- **Node.js:** v18+ (tested with v24.19.0) for running the MCP server.
 
-Heron Engine manages its dependencies primarily through Git Submodules and CMake `FetchContent`, ensuring a self-contained build environment.
+---
 
-*   [GLFW](https://www.glfw.org/) - Windowing and input
-*   [GLAD](https://glad.dav1d.de/) - OpenGL loading
-*   [GLM](https://github.com/g-truc/glm) - Mathematics
-*   [ImGui](https://github.com/ocornut/imgui) - Editor UI
-*   [EnTT](https://github.com/skypjack/entt) - Entity Component System
-*   [Box3D](https://box2d.org/) - 3D Physics Simulation
-*   [spdlog](https://github.com/gabime/spdlog) - Logging
-*   [yaml-cpp](https://github.com/jbeder/yaml-cpp) - Serialization
+## Setup & Build Instructions (MinGW + Qt 6)
 
-## Building the Engine
+### 1. Clone & Verify Dependencies
+```powershell
+git clone https://github.com/Hello-Mirage/Heron-Engine.git
+cd Heron-Engine
+```
+Ensure the vendor libraries in `Heron/vendor/` are present (`box3d`, `entt`, `glad`, `glfw`, `glm`, `imgui`, `miniaudio`, `spdlog`, `stb_image`, `tinyobjloader`, `yaml-cpp`).
 
-Heron Engine uses CMake as its primary build system. It is currently configured and tested on Windows using MSVC.
+### 2. Configure with CMake & Ninja
+Add MinGW and Ninja to your `PATH` (adjust paths to match your Qt and CMake/Ninja installations):
+```powershell
+$env:PATH = "D:\Qt\Tools\mingw1510_64\bin;C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;$env:PATH"
 
-1. Clone the repository.
-2. Run CMake to configure the build (e.g., `cmake -S . -B build`).
-3. Build the solution (e.g., `cmake --build build --config Debug`).
-4. Run `HeronEditor.exe` to launch the engine.
+cmake -B build-mingw -G Ninja `
+  -DCMAKE_C_COMPILER=gcc `
+  -DCMAKE_CXX_COMPILER=g++ `
+  -DCMAKE_PREFIX_PATH=D:\Qt\6.12.1\mingw_64 `
+  "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+```
+*(Note: `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` is required on CMake 4.x for `yaml-cpp` compatibility.)*
+
+### 3. Build the Engine, GameProject, and Editor
+```powershell
+cmake --build build-mingw --target Heron GameProject HeronEditor
+```
+
+### 4. Deploy Qt Runtime DLLs (First-Time Setup)
+Run `windeployqt` so `HeronEditor.exe` has all required Qt6 and MinGW DLLs alongside it:
+```powershell
+D:\Qt\6.12.1\mingw_64\bin\windeployqt.exe .\build-mingw\HeronEditor\HeronEditor.exe
+Copy-Item .\build-mingw\Heron\libHeron.dll .\build-mingw\HeronEditor\ -Force
+Copy-Item .\build-mingw\Heron\vendor\box3d\bin\libbox3d.dll .\build-mingw\HeronEditor\ -Force
+```
+
+### 5. Launch the Editor
+Run from the repository root (`D:\Heron-Engine`) so relative asset paths resolve cleanly:
+```powershell
+Start-Process -FilePath "D:\Heron-Engine\build-mingw\HeronEditor\HeronEditor.exe" -WorkingDirectory "D:\Heron-Engine"
+```
+
+---
+
+## Connecting Heron Engine to Antigravity (MCP)
+
+1. Copy or merge `tools/mcp_config.example.json` into your global Antigravity MCP config (`C:\Users\<YourUser>\.gemini\config\mcp_config.json`):
+   ```json
+   {
+     "mcpServers": {
+       "heron-engine": {
+         "command": "node",
+         "args": ["D:/Heron-Engine/tools/heron-mcp-server.mjs"]
+       }
+     }
+   }
+   ```
+2. Reload MCP servers in Antigravity and start `HeronEditor.exe` (or let Antigravity launch it via `heron_launch_editor`).
+3. Ask Antigravity to build a game, edit entities, write scripts in `GameProject/src/Game.cpp`, compile, and run Play mode.
+
+### Available MCP Tools
+- **Editor & Status:** `heron_launch_editor`, `heron_get_status`, `heron_set_view_mode`, `heron_play_scene`, `heron_stop_scene`, `heron_compile_scripts`
+- **Scene Management:** `heron_new_scene`, `heron_open_scene`, `heron_save_scene`, `heron_list_entities`, `heron_list_scripts`
+- **Entity & Component Editing:** `heron_create_entity`, `heron_delete_entity`, `heron_select_entity`, `heron_set_transform`, `heron_add_or_update_component`
+
+---
+
+## Project Structure
+
+- `Heron/` - Core engine library (`libHeron.dll`): ECS, OpenGL/Vulkan renderers, Box3D physics, terrain, audio, serialization, scripting.
+- `HeronEditor/` - Qt 6 studio editor (`HeronEditor.exe`), viewport, panels, theme, and `HeronBridgeServer`.
+- `GameProject/` - Hot-reloadable C++ gameplay project (`GameProject.dll`).
+- `sandbox/` - Standalone C++ sandbox test application.
+- `tools/` - `heron-mcp-server.mjs` and `mcp_config.example.json`.
+- `SkyGauntlet.heron` / `NeonRunner.heron` - Sample playable `.heron` scenes built via MCP.
