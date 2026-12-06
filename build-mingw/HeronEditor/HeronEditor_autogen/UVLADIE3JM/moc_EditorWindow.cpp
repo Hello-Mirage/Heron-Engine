@@ -47,6 +47,7 @@ template <> constexpr inline auto EditorWindow::qt_create_metaobjectdata<qt_meta
         "OnOpenScene",
         "OnSaveScene",
         "OnSaveSceneAs",
+        "OnExportGame",
         "OnCompile",
         "OnToggleMoveGizmo",
         "OnToggleRotateGizmo",
@@ -66,14 +67,16 @@ template <> constexpr inline auto EditorWindow::qt_create_metaobjectdata<qt_meta
         QtMocHelpers::SlotData<void()>(6, 2, QMC::AccessPrivate, QMetaType::Void),
         // Slot 'OnSaveSceneAs'
         QtMocHelpers::SlotData<void()>(7, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'OnCompile'
+        // Slot 'OnExportGame'
         QtMocHelpers::SlotData<void()>(8, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'OnToggleMoveGizmo'
+        // Slot 'OnCompile'
         QtMocHelpers::SlotData<void()>(9, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'OnToggleRotateGizmo'
+        // Slot 'OnToggleMoveGizmo'
         QtMocHelpers::SlotData<void()>(10, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'OnToggleScaleGizmo'
+        // Slot 'OnToggleRotateGizmo'
         QtMocHelpers::SlotData<void()>(11, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'OnToggleScaleGizmo'
+        QtMocHelpers::SlotData<void()>(12, 2, QMC::AccessPrivate, QMetaType::Void),
     };
     QtMocHelpers::UintData qt_properties {
     };
@@ -103,10 +106,11 @@ void EditorWindow::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id
         case 3: _t->OnOpenScene(); break;
         case 4: _t->OnSaveScene(); break;
         case 5: _t->OnSaveSceneAs(); break;
-        case 6: _t->OnCompile(); break;
-        case 7: _t->OnToggleMoveGizmo(); break;
-        case 8: _t->OnToggleRotateGizmo(); break;
-        case 9: _t->OnToggleScaleGizmo(); break;
+        case 6: _t->OnExportGame(); break;
+        case 7: _t->OnCompile(); break;
+        case 8: _t->OnToggleMoveGizmo(); break;
+        case 9: _t->OnToggleRotateGizmo(); break;
+        case 10: _t->OnToggleScaleGizmo(); break;
         default: ;
         }
     }
@@ -132,14 +136,14 @@ int EditorWindow::qt_metacall(QMetaObject::Call _c, int _id, void **_a)
     if (_id < 0)
         return _id;
     if (_c == QMetaObject::InvokeMetaMethod) {
-        if (_id < 10)
+        if (_id < 11)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 10;
+        _id -= 11;
     }
     if (_c == QMetaObject::RegisterMethodArgumentMetaType) {
-        if (_id < 10)
+        if (_id < 11)
             *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType();
-        _id -= 10;
+        _id -= 11;
     }
     return _id;
 }

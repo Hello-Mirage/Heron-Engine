@@ -272,6 +272,7 @@ void EditorWindow::CreateMenuBar()
     saveSceneAction->setShortcut(QKeySequence::Save);
     QAction* saveSceneAsAction = new QAction("Save Scene &As...", this);
     saveSceneAsAction->setShortcut(QKeySequence::SaveAs);
+    QAction* exportGameAction = new QAction("&Export Standalone Game...", this);
     QAction* exitAction = new QAction("E&xit", this);
     exitAction->setShortcut(QKeySequence::Quit);
     
@@ -281,6 +282,7 @@ void EditorWindow::CreateMenuBar()
     connect(openSceneAction, &QAction::triggered, this, &EditorWindow::OnOpenScene);
     connect(saveSceneAction, &QAction::triggered, this, &EditorWindow::OnSaveScene);
     connect(saveSceneAsAction, &QAction::triggered, this, &EditorWindow::OnSaveSceneAs);
+    connect(exportGameAction, &QAction::triggered, this, &EditorWindow::OnExportGame);
     connect(exitAction, &QAction::triggered, this, &QWidget::close);
 
     fileMenu->addAction(newProjectAction);
@@ -291,6 +293,8 @@ void EditorWindow::CreateMenuBar()
     fileMenu->addSeparator();
     fileMenu->addAction(saveSceneAction);
     fileMenu->addAction(saveSceneAsAction);
+    fileMenu->addSeparator();
+    fileMenu->addAction(exportGameAction);
     fileMenu->addSeparator();
     fileMenu->addAction(exitAction);
 
@@ -710,5 +714,120 @@ void EditorWindow::UnloadGameDLL()
         FreeLibrary((HMODULE)m_GameDLLModule);
         m_GameDLLModule = nullptr;
         HRN_CORE_INFO("Unloaded Game DLL");
+    }
+}
+
+static void CopyDirectoryRecursive(const QString& srcPath, const QString& dstPath)
+{
+    QDir src(srcPath);
+    if (!src.exists()) return;
+    QDir().mkpath(dstPath);
+    for (const QFileInfo& fi : src.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QString target = QDir(dstPath).filePath(fi.fileName());
+        if (fi.isDir()) {
+            CopyDirectoryRecursive(fi.absoluteFilePath(), target);
+        } else {
+            QFile::remove(target);
+            QFile::copy(fi.absoluteFilePath(), target);
+        }
+    }
+}
+
+bool EditorWindow::ExportGameToDirectory(const QString& exportDir, const QString& gameName)
+{
+    if (exportDir.isEmpty() || gameName.isEmpty()) return false;
+    QDir outDir(exportDir);
+    if (!outDir.exists() && !QDir().mkpath(exportDir)) return false;
+
+    QString appDir = QCoreApplication::applicationDirPath();
+    QString runtimeExe;
+    const QStringList rtCandidates = {
+        QDir(appDir).filePath("../HeronRuntime/HeronRuntime.exe"),
+        QDir(appDir).filePath("HeronRuntime.exe")
+    };
+    for (const QString& c : rtCandidates) {
+        if (QFile::exists(c)) {
+            runtimeExe = QFileInfo(c).absoluteFilePath();
+            break;
+        }
+    }
+    if (runtimeExe.isEmpty()) {
+        HRN_CORE_ERROR("HeronRuntime.exe not found for export.");
+        return false;
+    }
+
+    QString exeOut = outDir.filePath(gameName + ".exe");
+    QFile::remove(exeOut);
+    if (!QFile::copy(runtimeExe, exeOut)) return false;
+
+    // Copy runtime DLLs & Qt plugin directories from the editor bin dir
+    QDir binDir(appDir);
+    for (const QFileInfo& fi : binDir.entryInfoList(QStringList{ "*.dll" }, QDir::Files)) {
+        if (fi.fileName().startsWith("GameProject_temp", Qt::CaseInsensitive)) continue;
+        QString dest = outDir.filePath(fi.fileName());
+        QFile::remove(dest);
+        QFile::copy(fi.absoluteFilePath(), dest);
+    }
+    const QStringList pluginDirs = { "platforms", "styles", "imageformats", "iconengines", "tls", "generic", "networkinformation", "translations" };
+    for (const QString& pDir : pluginDirs) {
+        if (binDir.exists(pDir)) {
+            CopyDirectoryRecursive(binDir.filePath(pDir), outDir.filePath(pDir));
+        }
+    }
+
+    // Copy GameProject.dll if built separately
+    const QStringList gameDllCandidates = {
+        QDir(appDir).filePath("../GameProject/GameProject.dll"),
+        QDir(appDir).filePath("GameProject.dll")
+    };
+    for (const QString& gd : gameDllCandidates) {
+        if (QFile::exists(gd)) {
+            QString dest = outDir.filePath("GameProject.dll");
+            QFile::remove(dest);
+            QFile::copy(gd, dest);
+            break;
+        }
+    }
+
+    // Copy assets folder if present in project root or parent
+    QDir probe(m_ContentBrowser ? m_ContentBrowser->GetRootPath() : QDir::currentPath());
+    if (probe.exists("assets")) {
+        CopyDirectoryRecursive(probe.filePath("assets"), outDir.filePath("assets"));
+    }
+
+    // Serialize active scene as main.heron and write heron_game.cfg
+    auto sceneToExport = m_Viewport->GetSceneRef();
+    if (sceneToExport) {
+        Heron::SceneSerializer serializer(sceneToExport);
+        serializer.Serialize(outDir.filePath("main.heron").toStdString());
+    }
+
+    QFile cfgFile(outDir.filePath("heron_game.cfg"));
+    if (cfgFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QTextStream cfgOut(&cfgFile);
+        cfgOut << "title=" << gameName << "\n"
+               << "scene=main.heron\n"
+               << "width=1280\n"
+               << "height=720\n";
+    }
+
+    statusBar()->showMessage(QString("Exported standalone game to %1").arg(exportDir), 5000);
+    return true;
+}
+
+void EditorWindow::OnExportGame()
+{
+    QString baseDir = QFileDialog::getExistingDirectory(this, "Select Export Destination Folder", QDir::currentPath());
+    if (baseDir.isEmpty()) return;
+
+    bool ok = false;
+    QString gameName = QInputDialog::getText(this, "Export Standalone Game", "Game Name:", QLineEdit::Normal, "MyHeronGame", &ok).trimmed();
+    if (!ok || gameName.isEmpty()) return;
+
+    QString targetDir = QDir(baseDir).filePath(gameName);
+    if (ExportGameToDirectory(targetDir, gameName)) {
+        QMessageBox::information(this, "Export Complete", QString("Standalone game exported to:\n%1\n\nRun %2.exe to play.").arg(targetDir, gameName));
+    } else {
+        QMessageBox::warning(this, "Export Failed", "Failed to export standalone game. Ensure HeronRuntime is built.");
     }
 }

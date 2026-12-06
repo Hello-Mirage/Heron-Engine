@@ -53,12 +53,25 @@ namespace Heron {
 		} else if (channels == 3) {
 			internalFormat = GL_RGB8;
 			dataFormat = GL_RGB;
+		} else {
+			stbi_image_free(data);
+			data = stbi_load(path.c_str(), &width, &height, &channels, 4);
+			if (!data) {
+				HRN_CORE_ERROR("Failed to load image as RGBA at path: {0}", path);
+				return;
+			}
+			internalFormat = GL_RGBA8;
+			dataFormat = GL_RGBA;
 		}
 
 		m_InternalFormat = internalFormat;
 		m_DataFormat = dataFormat;
 
-		HRN_CORE_ASSERT(internalFormat & dataFormat, "Format not supported!");
+		if (!(internalFormat & dataFormat)) {
+			HRN_CORE_ERROR("Format not supported for image: {0}", path);
+			stbi_image_free(data);
+			return;
+		}
 
 		glGenTextures(1, &m_RendererID);
 		glBindTexture(GL_TEXTURE_2D, m_RendererID);
@@ -76,7 +89,8 @@ namespace Heron {
 
 	OpenGLTexture2D::~OpenGLTexture2D()
 	{
-		glDeleteTextures(1, &m_RendererID);
+		if (m_RendererID != 0)
+			glDeleteTextures(1, &m_RendererID);
 	}
 
 	void OpenGLTexture2D::Bind(uint32_t slot) const
@@ -134,7 +148,8 @@ namespace Heron {
 
 	OpenGLTextureCube::~OpenGLTextureCube()
 	{
-		glDeleteTextures(1, &m_RendererID);
+		if (m_RendererID != 0)
+			glDeleteTextures(1, &m_RendererID);
 	}
 
 	void OpenGLTextureCube::Bind(uint32_t slot) const

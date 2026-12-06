@@ -40,6 +40,10 @@ namespace Heron {
 			return m_Entity.m_Scene->InstantiatePrefab(filepath, x, y, z, overridePosition);
 		}
 
+		void LoadScene(const std::string& filepath) {
+			m_Entity.m_Scene->RequestLoadScene(filepath);
+		}
+
 		void Destroy(Entity entity) {
 			m_Entity.m_Scene->DestroyEntity(entity);
 		}

@@ -24,6 +24,8 @@ public:
     EditorWindow(QWidget *parent = nullptr);
     ~EditorWindow();
 
+    bool ExportGameToDirectory(const QString& exportDir, const QString& gameName);
+
 private slots:
     void OnNewProject();
     void OnOpenProject();
@@ -31,6 +33,7 @@ private slots:
     void OnOpenScene();
     void OnSaveScene();
     void OnSaveSceneAs();
+    void OnExportGame();
 
     void OnCompile();
 

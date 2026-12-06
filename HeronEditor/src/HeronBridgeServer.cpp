@@ -603,6 +603,21 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
         return QJsonObject{ {"ok", true} };
     }
 
+    if (method == "POST" && path == "/editor/export") {
+        QString destDir = body.value("directory").toString();
+        QString gameName = body.value("name").toString("HeronGame");
+        if (destDir.isEmpty()) {
+            outStatusCode = 400;
+            return QJsonObject{ {"ok", false}, {"error", "directory is required"} };
+        }
+        bool ok = m_Window->ExportGameToDirectory(destDir, gameName);
+        if (!ok) {
+            outStatusCode = 500;
+            return QJsonObject{ {"ok", false}, {"error", "Export failed"} };
+        }
+        return QJsonObject{ {"ok", true}, {"directory", destDir}, {"executable", gameName + ".exe"} };
+    }
+
     if (method == "POST" && path == "/prefab/save") {
         Heron::Entity ent = FindEntityFromRequest(scene, body);
         if (!ent) {

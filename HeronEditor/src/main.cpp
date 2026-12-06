@@ -1,4 +1,6 @@
 #include <QApplication>
+#include <QCoreApplication>
+#include <QDir>
 #include "EditorStyle.h"
 #include "EditorWindow.h"
 #include <Heron/Core/Log.h>
@@ -553,11 +555,24 @@ HERON_REGISTER_SCRIPT(RotateScript);
 
 int main(int argc, char *argv[])
 {
+    QApplication a(argc, argv);
+
+    // Ensure working directory resolves to the Heron project root containing assets/
+    if (!QDir::current().exists("assets")) {
+        QDir dir(QCoreApplication::applicationDirPath());
+        for (int i = 0; i < 6; ++i) {
+            if (dir.exists("assets")) {
+                QDir::setCurrent(dir.absolutePath());
+                break;
+            }
+            if (!dir.cdUp()) break;
+        }
+    }
+
     freopen("stdout.log", "w", stdout);
     freopen("stderr.log", "w", stderr);
     Heron::Log::Init();
-    QApplication a(argc, argv);
-    
+
     EditorStyle::ApplyTheme(a);
     Heron::AudioSystem::Init();
     EditorWindow w;

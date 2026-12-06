@@ -231,6 +231,18 @@ const TOOLS = [
       required: ["path"],
     },
   },
+  {
+    name: "heron_export_game",
+    description: "Export the active scene and assets as a standalone playable HeronRuntime package.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        directory: { type: "string", description: "Output folder path" },
+        name: { type: "string", description: "Executable & window title (default HeronGame)" },
+      },
+      required: ["directory"],
+    },
+  },
 ];
 
 async function handleToolCall(name, args = {}) {
@@ -279,6 +291,8 @@ async function handleToolCall(name, args = {}) {
       return await callBridge("POST", "/prefab/save", args);
     case "heron_instantiate_prefab":
       return await callBridge("POST", "/prefab/instantiate", args);
+    case "heron_export_game":
+      return await callBridge("POST", "/editor/export", args);
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

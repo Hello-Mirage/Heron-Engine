@@ -24,9 +24,9 @@ namespace Heron {
 		uint32_t GetRendererID() const { return m_RendererID; }
 	private:
 		std::string m_Path;
-		uint32_t m_Width, m_Height;
-		uint32_t m_RendererID;
-		GLenum m_InternalFormat, m_DataFormat;
+		uint32_t m_Width = 0, m_Height = 0;
+		uint32_t m_RendererID = 0;
+		GLenum m_InternalFormat = 0, m_DataFormat = 0;
 	};
 
 	class OpenGLTextureCube : public TextureCube {
@@ -45,8 +45,8 @@ namespace Heron {
 
 		uint32_t GetRendererID() const { return m_RendererID; }
 	private:
-		uint32_t m_Width, m_Height;
-		uint32_t m_RendererID;
+		uint32_t m_Width = 0, m_Height = 0;
+		uint32_t m_RendererID = 0;
 	};
 
 }

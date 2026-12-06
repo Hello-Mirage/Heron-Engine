@@ -449,6 +449,50 @@ namespace Heron {
         return 0;
     }
 
+    static int Lua_SceneGetEntityRot(lua_State* L) {
+        Entity self = GetBoundEntity(L);
+        const char* name = luaL_checkstring(L, 1);
+        if (self) {
+            Entity target = self.GetScene()->FindEntityByName(name);
+            if (target && target.HasComponent<TransformComponent>()) {
+                auto& tc = target.GetComponent<TransformComponent>();
+                lua_pushnumber(L, glm::degrees(tc.Rotation[0]));
+                lua_pushnumber(L, glm::degrees(tc.Rotation[1]));
+                lua_pushnumber(L, glm::degrees(tc.Rotation[2]));
+                return 3;
+            }
+        }
+        lua_pushnumber(L, 0); lua_pushnumber(L, 0); lua_pushnumber(L, 0);
+        return 3;
+    }
+
+    static int Lua_SceneSetEntityRot(lua_State* L) {
+        Entity self = GetBoundEntity(L);
+        const char* name = luaL_checkstring(L, 1);
+        float rx = glm::radians((float)luaL_checknumber(L, 2));
+        float ry = glm::radians((float)luaL_checknumber(L, 3));
+        float rz = glm::radians((float)luaL_checknumber(L, 4));
+        if (self) {
+            Entity target = self.GetScene()->FindEntityByName(name);
+            if (target && target.HasComponent<TransformComponent>()) {
+                auto& tc = target.GetComponent<TransformComponent>();
+                tc.Rotation[0] = rx;
+                tc.Rotation[1] = ry;
+                tc.Rotation[2] = rz;
+            }
+        }
+        return 0;
+    }
+
+    static int Lua_SceneLoad(lua_State* L) {
+        Entity self = GetBoundEntity(L);
+        const char* path = luaL_checkstring(L, 1);
+        if (self && path) {
+            self.GetScene()->RequestLoadScene(path);
+        }
+        return 0;
+    }
+
     // --- UI ---
     static int Lua_UI_Text(lua_State* L) {
         const char* text = luaL_checkstring(L, 1);
@@ -852,10 +896,13 @@ namespace Heron {
             {"FindEntity", Lua_SceneFindEntity},
             {"GetEntityPosition", Lua_SceneGetEntityPos},
             {"SetEntityPosition", Lua_SceneSetEntityPos},
+            {"GetEntityRotation", Lua_SceneGetEntityRot},
+            {"SetEntityRotation", Lua_SceneSetEntityRot},
             {"DistanceTo", Lua_SceneDistanceTo},
             {"SpawnPrefab", Lua_SceneSpawnPrefab},
             {"CreateEntity", Lua_SceneCreateEntity},
             {"DestroyEntity", Lua_SceneDestroyEntity},
+            {"Load", Lua_SceneLoad},
             {nullptr, nullptr}
         };
         RegisterTable(L, "Scene", sceneFuncs);

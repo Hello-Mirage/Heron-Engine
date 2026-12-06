@@ -6,7 +6,9 @@
 #include <QMenu>
 #include <QAction>
 #include <QCursor>
+#ifndef HERON_RUNTIME_ONLY
 #include "TerrainEditorPanel.h"
+#endif
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QKeyEvent>
@@ -1537,7 +1539,7 @@ void ViewportWidget::RenderEntities()
             vkShader->BuildPipeline(pass, vaoToBind->GetVertexBuffers()[0]->GetLayout(), true, false);
         }
 
-        if (mesh.Texture) {
+        if (mesh.Texture && mesh.Texture->GetWidth() > 0) {
             mesh.Texture->Bind(0);
         } else if (m_WhiteTexture) {
             m_WhiteTexture->Bind(0);
@@ -1756,7 +1758,7 @@ void ViewportWidget::paintGL()
                     const char* samplerNames[4] = { "u_Layer0", "u_Layer1", "u_Layer2", "u_Layer3" };
                     const char* hasNames[4] = { "u_HasLayerTex0", "u_HasLayerTex1", "u_HasLayerTex2", "u_HasLayerTex3" };
                     for (int l = 0; l < 4; ++l) {
-                        if (terrain.LayerTextures[l]) {
+                        if (terrain.LayerTextures[l] && terrain.LayerTextures[l]->GetWidth() > 0) {
                             terrain.LayerTextures[l]->Bind((uint32_t)(l + 1));
                             m_TerrainShader->SetInt(hasNames[l], 1);
                         } else {
@@ -2027,6 +2029,28 @@ void ViewportWidget::updateGameLoop()
         if (m_SceneState == SceneState::Play) {
             m_ActiveScene->OnUpdateRuntime(0.016f);
             Heron::UISystem::ConsumeClick();
+
+            std::string nextScene = m_ActiveScene->ConsumePendingSceneLoad();
+            if (!nextScene.empty() && QFileInfo::exists(QString::fromStdString(nextScene))) {
+                auto audioView = m_ActiveScene->GetRegistry().view<Heron::AudioComponent>();
+                for (auto e : audioView) {
+                    auto& ac = audioView.get<Heron::AudioComponent>(e);
+                    if (ac.WasPlaying) {
+                        Heron::AudioSystem::StopTrack((uint32_t)(entt::entity)e);
+                        ac.WasPlaying = false;
+                        ac.CurrentTrackIndex = -1;
+                    }
+                }
+                Heron::Ref<Heron::Scene> next = Heron::CreateRef<Heron::Scene>();
+                Heron::SceneSerializer serializer(next);
+                if (serializer.Deserialize(nextScene)) {
+                    m_ActiveScene = next;
+                    m_SelectedEntity = {};
+                    Heron::UISystem::Clear();
+                    emit SceneChanged(m_ActiveScene.get());
+                    emit EntitySpawned();
+                }
+            }
         } else {
             m_ActiveScene->OnUpdateEditor(0.016f);
             if (m_ViewMode == ViewMode::Game) {
@@ -2242,6 +2266,10 @@ void ViewportWidget::mousePressEvent(QMouseEvent* event)
 
 bool ViewportWidget::ApplyTerrainBrush(int mouseX, int mouseY)
 {
+#ifdef HERON_RUNTIME_ONLY
+    (void)mouseX; (void)mouseY;
+    return false;
+#else
     if (!m_SelectedEntity || !m_SelectedEntity.HasComponent<Heron::TerrainComponent>()) return false;
     if (!m_TerrainEditorPanel || !m_TerrainEditorPanel->isVisible()) return false;
 
@@ -2282,6 +2310,7 @@ bool ViewportWidget::ApplyTerrainBrush(int mouseX, int mouseY)
     emit PropertiesChanged();
     update();
     return true;
+#endif
 }
 
 void ViewportWidget::mouseReleaseEvent(QMouseEvent* event)

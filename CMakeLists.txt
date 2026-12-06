@@ -8,6 +8,7 @@ set(CMAKE_C_STANDARD 17)
 
 add_subdirectory(Heron)
 add_subdirectory(HeronEditor)
+add_subdirectory(HeronRuntime)
 add_subdirectory(GameProject)
 add_subdirectory(sandbox)
 

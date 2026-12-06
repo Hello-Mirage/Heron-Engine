@@ -329,6 +329,16 @@ namespace Heron {
 		return serializer.InstantiatePrefab(filepath, x, y, z, overridePosition);
 	}
 
+	void Scene::RequestLoadScene(const std::string& filepath) {
+		m_PendingSceneLoad = filepath;
+	}
+
+	std::string Scene::ConsumePendingSceneLoad() {
+		std::string out = std::move(m_PendingSceneLoad);
+		m_PendingSceneLoad.clear();
+		return out;
+	}
+
 	void Scene::OnUpdateEditor(float deltaTime) {
 		UpdateParticles(deltaTime);
 
@@ -594,7 +604,7 @@ namespace Heron {
 
 					b3ShapeDef shapeDef = b3DefaultShapeDef();
 					shapeDef.density = 0.0f; // Static terrain
-					shapeDef.enableSensorEvents = true;
+					shapeDef.enableSensorEvents = false;
 					shapeDef.enableContactEvents = true;
 					b3CreateHeightFieldShape(bodyToAttach, &shapeDef, terrain.RuntimeHeightField);
 				}

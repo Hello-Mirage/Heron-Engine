@@ -32,6 +32,9 @@ namespace Heron {
 		RaycastHit Raycast(float ox, float oy, float oz, float dx, float dy, float dz, float maxDistance = 100.0f) const;
 		b3WorldId GetPhysicsWorld() const { return m_PhysicsWorld; }
 
+		void RequestLoadScene(const std::string& filepath);
+		std::string ConsumePendingSceneLoad();
+
 		void OnUpdateEditor(float deltaTime);
 		void OnUpdateRuntime(float deltaTime);
 
@@ -44,6 +47,7 @@ namespace Heron {
 
 		entt::registry m_Registry;
 		b3WorldId m_PhysicsWorld;
+		std::string m_PendingSceneLoad;
 
 		friend class Entity;
 	};
