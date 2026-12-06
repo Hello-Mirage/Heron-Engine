@@ -28,6 +28,7 @@ D:/Heron-Engine/build-mingw/HeronEditor/HeronEditor_autogen/UVLADIE3JM/moc_Viewp
   D:/Heron-Engine/Heron/src/Heron/Scene/Scene.h \
   D:/Heron-Engine/Heron/src/Heron/Scripting/ScriptRegistry.h \
   D:/Heron-Engine/Heron/src/Heron/Scripting/ScriptableEntity.h \
+  D:/Heron-Engine/Heron/src/Heron/UI/UISystem.h \
   D:/Heron-Engine/Heron/src/hrnpch.h \
   D:/Heron-Engine/Heron/vendor/box3d/include/box3d/base.h \
   D:/Heron-Engine/Heron/vendor/box3d/include/box3d/box3d.h \

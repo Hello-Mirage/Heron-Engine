@@ -9,10 +9,16 @@
 #include "TerrainEditorPanel.h"
 #include <QMouseEvent>
 #include <QWheelEvent>
+#include <QKeyEvent>
 #include <QMessageBox>
 #include <QOpenGLContext>
 #include <QLabel>
 #include <QEnterEvent>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QUrl>
+#include <QFileInfo>
 
 #include <windows.h>
 #include <vulkan/vulkan_win32.h>
@@ -23,6 +29,7 @@
 #include <Heron/Renderer/EditorCamera.h>
 #include <Heron/Renderer/Texture.h>
 #include <Heron/Audio/AudioSystem.h>
+#include <Heron/UI/UISystem.h>
 #include <cmath>
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/matrix_decompose.hpp>
@@ -42,6 +49,7 @@ ViewportWidget::ViewportWidget(QWidget* parent)
 {
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
+    setAcceptDrops(true);
 
     m_ActiveScene = Heron::CreateRef<Heron::Scene>();
 
@@ -101,16 +109,19 @@ void ViewportWidget::CreateMeshShader()
 
         uniform mat4 u_ViewProjection;
         uniform mat4 u_Model;
+        uniform mat4 u_LightSpaceMatrix;
 
         out vec3 v_Normal;
         out vec3 v_WorldPos;
         out vec2 v_TexCoord;
+        out vec4 v_LightSpacePos;
 
         void main() {
             vec4 worldPos = u_Model * vec4(a_Position, 1.0);
             v_WorldPos = worldPos.xyz;
             v_Normal = mat3(transpose(inverse(u_Model))) * a_Normal;
             v_TexCoord = a_TexCoord;
+            v_LightSpacePos = u_LightSpaceMatrix * worldPos;
             gl_Position = u_ViewProjection * worldPos;
         }
     )";
@@ -120,40 +131,103 @@ void ViewportWidget::CreateMeshShader()
         in vec3 v_Normal;
         in vec3 v_WorldPos;
         in vec2 v_TexCoord;
+        in vec4 v_LightSpacePos;
 
         uniform vec4 u_Color;
         uniform sampler2D u_Texture;
-        
-        uniform vec3 u_LightDir;
-        uniform vec3 u_LightColor;
-        uniform float u_LightIntensity;
-        uniform bool u_HasLight;
+        uniform sampler2D u_ShadowMap;
+
+        uniform vec3 u_CameraPos;
+        uniform vec3 u_DirLightDir;
+        uniform vec3 u_DirLightColor;
+        uniform float u_DirLightIntensity;
+        uniform int u_HasDirLight;
+        uniform int u_ShadowsEnabled;
+
+        uniform int u_PointLightCount;
+        uniform vec3 u_PointLightPos[8];
+        uniform vec3 u_PointLightColor[8];
+        uniform float u_PointLightIntensity[8];
+        uniform float u_PointLightRange[8];
+
+        uniform vec3 u_AmbientColor;
+        uniform float u_AmbientIntensity;
+        uniform int u_FogEnabled;
+        uniform vec3 u_FogColor;
+        uniform float u_FogDensity;
+        uniform float u_Exposure;
 
         layout(location = 0) out vec4 FragColor;
 
+        float ComputeShadow(vec4 lightSpacePos, vec3 normal, vec3 lightDir) {
+            if (u_ShadowsEnabled == 0) return 1.0;
+            vec3 proj = lightSpacePos.xyz / lightSpacePos.w;
+            proj = proj * 0.5 + 0.5;
+            if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0)
+                return 1.0;
+
+            float bias = max(0.004 * (1.0 - max(dot(normal, lightDir), 0.0)), 0.0008);
+            vec2 texelSize = 1.0 / textureSize(u_ShadowMap, 0);
+            float shadow = 0.0;
+            for (int x = -1; x <= 1; ++x) {
+                for (int y = -1; y <= 1; ++y) {
+                    float pcfDepth = texture(u_ShadowMap, proj.xy + vec2(x, y) * texelSize).r;
+                    shadow += (proj.z - bias > pcfDepth) ? 0.0 : 1.0;
+                }
+            }
+            return shadow / 9.0;
+        }
+
+        vec3 ACESFilm(vec3 x) {
+            return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+        }
+
         void main() {
-            vec3 normal = normalize(v_Normal);
-            vec3 lighting = vec3(1.0); // Default to full bright if no lights
+            vec3 N = normalize(v_Normal);
+            vec3 V = normalize(u_CameraPos - v_WorldPos);
+            vec4 texColor = texture(u_Texture, v_TexCoord);
+            vec3 albedo = texColor.rgb * u_Color.rgb;
 
-            if (u_HasLight) {
-                float ambientStrength = 0.15;
-                vec3 ambient = ambientStrength * u_LightColor;
+            vec3 hemiAmbient = mix(u_AmbientColor * 0.65, u_AmbientColor * 1.15, N.y * 0.5 + 0.5) * u_AmbientIntensity;
+            vec3 lit = albedo * hemiAmbient;
 
-                vec3 lightDirection = normalize(-u_LightDir);
-                float diff = max(dot(normal, lightDirection), 0.0);
-                vec3 diffuse = diff * u_LightColor * u_LightIntensity;
-                
-                lighting = ambient + diffuse;
+            if (u_HasDirLight != 0) {
+                vec3 L = normalize(-u_DirLightDir);
+                float diff = max(dot(N, L), 0.0);
+                vec3 H = normalize(L + V);
+                float spec = pow(max(dot(N, H), 0.0), 32.0) * 0.25;
+                float shadow = ComputeShadow(v_LightSpacePos, N, L);
+                vec3 radiance = u_DirLightColor * u_DirLightIntensity;
+                lit += (albedo * diff + vec3(spec)) * radiance * shadow;
             } else {
-                // Fallback directional lighting if no point light exists
-                vec3 lightDirection = normalize(vec3(0.4, 0.8, 0.3));
-                float diff = max(dot(normal, lightDirection), 0.0);
-                float ambient = 0.25;
-                lighting = vec3(ambient + diff * 0.75);
+                vec3 L = normalize(vec3(0.4, 0.85, 0.35));
+                float diff = max(dot(N, L), 0.0);
+                lit += albedo * (0.65 * diff);
             }
 
-            vec4 texColor = texture(u_Texture, v_TexCoord);
-            FragColor = texColor * vec4(u_Color.rgb * lighting, u_Color.a);
+            for (int i = 0; i < u_PointLightCount; ++i) {
+                vec3 toLight = u_PointLightPos[i] - v_WorldPos;
+                float dist = length(toLight);
+                float range = max(u_PointLightRange[i], 0.001);
+                if (dist < range) {
+                    vec3 L = toLight / max(dist, 0.0001);
+                    float rangeFalloff = clamp(1.0 - (dist / range) * (dist / range), 0.0, 1.0);
+                    float atten = (rangeFalloff * rangeFalloff) / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+                    float diff = max(dot(N, L), 0.0);
+                    vec3 H = normalize(L + V);
+                    float spec = pow(max(dot(N, H), 0.0), 32.0) * 0.3;
+                    vec3 radiance = u_PointLightColor[i] * u_PointLightIntensity[i] * atten;
+                    lit += (albedo * diff + vec3(spec)) * radiance;
+                }
+            }
+
+            vec3 finalColor = ACESFilm(lit * max(u_Exposure, 0.01));
+            if (u_FogEnabled != 0) {
+                float viewDist = length(u_CameraPos - v_WorldPos);
+                float fogFactor = exp(-pow(viewDist * u_FogDensity, 2.0));
+                finalColor = mix(u_FogColor, finalColor, clamp(fogFactor, 0.0, 1.0));
+            }
+            FragColor = vec4(finalColor, texColor.a * u_Color.a);
         }
     )";
 
@@ -176,12 +250,14 @@ void ViewportWidget::CreateTerrainShader()
 
         uniform mat4 u_ViewProjection;
         uniform mat4 u_Model;
+        uniform mat4 u_LightSpaceMatrix;
         uniform float u_TerrainSize;
 
         out vec3 v_Normal;
         out vec3 v_WorldPos;
         out vec2 v_TexCoord;
         out vec2 v_SplatUV;
+        out vec4 v_LightSpacePos;
 
         void main() {
             vec4 worldPos = u_Model * vec4(a_Position, 1.0);
@@ -189,6 +265,7 @@ void ViewportWidget::CreateTerrainShader()
             v_Normal = mat3(transpose(inverse(u_Model))) * a_Normal;
             v_TexCoord = a_TexCoord;
             v_SplatUV = clamp(a_Position.xz / max(u_TerrainSize, 0.001), 0.0, 1.0);
+            v_LightSpacePos = u_LightSpaceMatrix * worldPos;
             gl_Position = u_ViewProjection * worldPos;
         }
     )";
@@ -199,22 +276,39 @@ void ViewportWidget::CreateTerrainShader()
         in vec3 v_WorldPos;
         in vec2 v_TexCoord;
         in vec2 v_SplatUV;
+        in vec4 v_LightSpacePos;
 
         uniform sampler2D u_Splatmap;
         uniform sampler2D u_Layer0;
         uniform sampler2D u_Layer1;
         uniform sampler2D u_Layer2;
         uniform sampler2D u_Layer3;
+        uniform sampler2D u_ShadowMap;
 
         uniform int u_HasLayerTex0;
         uniform int u_HasLayerTex1;
         uniform int u_HasLayerTex2;
         uniform int u_HasLayerTex3;
 
-        uniform vec3 u_LightDir;
-        uniform vec3 u_LightColor;
-        uniform float u_LightIntensity;
-        uniform bool u_HasLight;
+        uniform vec3 u_CameraPos;
+        uniform vec3 u_DirLightDir;
+        uniform vec3 u_DirLightColor;
+        uniform float u_DirLightIntensity;
+        uniform int u_HasDirLight;
+        uniform int u_ShadowsEnabled;
+
+        uniform int u_PointLightCount;
+        uniform vec3 u_PointLightPos[8];
+        uniform vec3 u_PointLightColor[8];
+        uniform float u_PointLightIntensity[8];
+        uniform float u_PointLightRange[8];
+
+        uniform vec3 u_AmbientColor;
+        uniform float u_AmbientIntensity;
+        uniform int u_FogEnabled;
+        uniform vec3 u_FogColor;
+        uniform float u_FogDensity;
+        uniform float u_Exposure;
 
         layout(location = 0) out vec4 FragColor;
 
@@ -222,6 +316,29 @@ void ViewportWidget::CreateTerrainShader()
             p = fract(p * vec2(123.34, 456.21));
             p += dot(p, p + 45.32);
             return fract(p.x * p.y);
+        }
+
+        float ComputeShadow(vec4 lightSpacePos, vec3 normal, vec3 lightDir) {
+            if (u_ShadowsEnabled == 0) return 1.0;
+            vec3 proj = lightSpacePos.xyz / lightSpacePos.w;
+            proj = proj * 0.5 + 0.5;
+            if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0)
+                return 1.0;
+
+            float bias = max(0.004 * (1.0 - max(dot(normal, lightDir), 0.0)), 0.0008);
+            vec2 texelSize = 1.0 / textureSize(u_ShadowMap, 0);
+            float shadow = 0.0;
+            for (int x = -1; x <= 1; ++x) {
+                for (int y = -1; y <= 1; ++y) {
+                    float pcfDepth = texture(u_ShadowMap, proj.xy + vec2(x, y) * texelSize).r;
+                    shadow += (proj.z - bias > pcfDepth) ? 0.0 : 1.0;
+                }
+            }
+            return shadow / 9.0;
+        }
+
+        vec3 ACESFilm(vec3 x) {
+            return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
         }
 
         void main() {
@@ -239,20 +356,41 @@ void ViewportWidget::CreateTerrainShader()
 
             vec3 albedo = c0 * splat.r + c1 * splat.g + c2 * splat.b + c3 * splat.a;
 
-            vec3 normal = normalize(v_Normal);
-            vec3 lighting;
-            if (u_HasLight) {
-                vec3 ambient = 0.22 * u_LightColor;
-                vec3 lightDirection = normalize(-u_LightDir);
-                float diff = max(dot(normal, lightDirection), 0.0);
-                lighting = ambient + diff * u_LightColor * u_LightIntensity;
+            vec3 N = normalize(v_Normal);
+            vec3 hemiAmbient = mix(u_AmbientColor * 0.65, u_AmbientColor * 1.15, N.y * 0.5 + 0.5) * u_AmbientIntensity;
+            vec3 lit = albedo * hemiAmbient;
+
+            if (u_HasDirLight != 0) {
+                vec3 L = normalize(-u_DirLightDir);
+                float diff = max(dot(N, L), 0.0);
+                float shadow = ComputeShadow(v_LightSpacePos, N, L);
+                lit += albedo * diff * u_DirLightColor * u_DirLightIntensity * shadow;
             } else {
-                vec3 lightDirection = normalize(vec3(0.4, 0.8, 0.3));
-                float diff = max(dot(normal, lightDirection), 0.0);
-                lighting = vec3(0.28 + diff * 0.72);
+                vec3 L = normalize(vec3(0.4, 0.85, 0.35));
+                float diff = max(dot(N, L), 0.0);
+                lit += albedo * (0.65 * diff);
             }
 
-            FragColor = vec4(albedo * lighting, 1.0);
+            for (int i = 0; i < u_PointLightCount; ++i) {
+                vec3 toLight = u_PointLightPos[i] - v_WorldPos;
+                float dist = length(toLight);
+                float range = max(u_PointLightRange[i], 0.001);
+                if (dist < range) {
+                    vec3 L = toLight / max(dist, 0.0001);
+                    float rangeFalloff = clamp(1.0 - (dist / range) * (dist / range), 0.0, 1.0);
+                    float atten = (rangeFalloff * rangeFalloff) / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+                    float diff = max(dot(N, L), 0.0);
+                    lit += albedo * diff * u_PointLightColor[i] * u_PointLightIntensity[i] * atten;
+                }
+            }
+
+            vec3 finalColor = ACESFilm(lit * max(u_Exposure, 0.01));
+            if (u_FogEnabled != 0) {
+                float viewDist = length(u_CameraPos - v_WorldPos);
+                float fogFactor = exp(-pow(viewDist * u_FogDensity, 2.0));
+                finalColor = mix(u_FogColor, finalColor, clamp(fogFactor, 0.0, 1.0));
+            }
+            FragColor = vec4(finalColor, 1.0);
         }
     )";
 
@@ -275,6 +413,7 @@ void ViewportWidget::CreateGrassShader()
 
         out vec2 v_TexCoord;
         out float v_Tint;
+        out vec3 v_WorldPos;
 
         void main() {
             vec4 worldPos = u_Model * vec4(a_Position, 1.0);
@@ -283,6 +422,7 @@ void ViewportWidget::CreateGrassShader()
             worldPos.z += sway * 0.5;
             v_TexCoord = a_TexCoord;
             v_Tint = a_Normal.x;
+            v_WorldPos = worldPos.xyz;
             gl_Position = u_ViewProjection * worldPos;
         }
     )";
@@ -291,19 +431,27 @@ void ViewportWidget::CreateGrassShader()
         #version 330 core
         in vec2 v_TexCoord;
         in float v_Tint;
+        in vec3 v_WorldPos;
 
         uniform sampler2D u_GrassTex;
         uniform int u_HasGrassTex;
+        uniform vec3 u_CameraPos;
+        uniform int u_FogEnabled;
+        uniform vec3 u_FogColor;
+        uniform float u_FogDensity;
+        uniform float u_Exposure;
+        uniform vec3 u_AmbientColor;
+        uniform float u_AmbientIntensity;
 
         layout(location = 0) out vec4 FragColor;
 
         void main() {
+            vec3 col;
             if (u_HasGrassTex != 0) {
                 vec4 tex = texture(u_GrassTex, v_TexCoord);
                 if (tex.a < 0.35) discard;
-                FragColor = vec4(tex.rgb * v_Tint, 1.0);
+                col = tex.rgb * v_Tint;
             } else {
-                // Procedural multi-blade tuft alpha mask
                 float x = v_TexCoord.x;
                 float y = v_TexCoord.y;
                 float blade1 = 1.0 - smoothstep(0.0, (1.0 - y) * 0.18 + 0.01, abs(x - 0.25));
@@ -314,13 +462,260 @@ void ViewportWidget::CreateGrassShader()
 
                 vec3 rootCol = vec3(0.16, 0.34, 0.13);
                 vec3 tipCol  = vec3(0.42, 0.66, 0.24);
-                vec3 col = mix(rootCol, tipCol, y) * v_Tint;
-                FragColor = vec4(col, 1.0);
+                col = mix(rootCol, tipCol, y) * v_Tint;
             }
+            col *= (0.75 + u_AmbientColor * u_AmbientIntensity);
+            col = clamp(col * max(u_Exposure, 0.01), 0.0, 1.0);
+            if (u_FogEnabled != 0) {
+                float viewDist = length(u_CameraPos - v_WorldPos);
+                float fogFactor = exp(-pow(viewDist * u_FogDensity, 2.0));
+                col = mix(u_FogColor, col, clamp(fogFactor, 0.0, 1.0));
+            }
+            FragColor = vec4(col, 1.0);
         }
     )";
 
     m_GrassShader = Heron::Shader::Create(vertSrc, fragSrc);
+}
+
+void ViewportWidget::CreateShadowResources()
+{
+    if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) return;
+
+    std::string shadowVert = R"(
+        #version 330 core
+        layout(location = 0) in vec3 a_Position;
+        uniform mat4 u_LightSpaceMatrix;
+        uniform mat4 u_Model;
+        void main() {
+            gl_Position = u_LightSpaceMatrix * u_Model * vec4(a_Position, 1.0);
+        }
+    )";
+    std::string shadowFrag = R"(
+        #version 330 core
+        void main() {}
+    )";
+    m_ShadowShader = Heron::Shader::Create(shadowVert, shadowFrag);
+
+    constexpr int kShadowSize = 2048;
+    glGenFramebuffers(1, &m_ShadowFBO);
+    glGenTextures(1, &m_ShadowDepthTex);
+    glBindTexture(GL_TEXTURE_2D, m_ShadowDepthTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kShadowSize, kShadowSize, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    float borderColor[] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, m_ShadowFBO);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_ShadowDepthTex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+}
+
+void ViewportWidget::CreateParticleResources()
+{
+    if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) return;
+
+    std::string vertSrc = R"(
+        #version 330 core
+        layout(location = 0) in vec3 a_Position;
+        layout(location = 1) in vec2 a_TexCoord;
+
+        uniform mat4 u_ViewProjection;
+        uniform vec3 u_Center;
+        uniform float u_Size;
+        uniform vec3 u_CamRight;
+        uniform vec3 u_CamUp;
+
+        out vec2 v_TexCoord;
+        out vec3 v_WorldPos;
+
+        void main() {
+            vec3 worldPos = u_Center
+                          + u_CamRight * (a_Position.x * u_Size)
+                          + u_CamUp    * (a_Position.y * u_Size);
+            v_TexCoord = a_TexCoord;
+            v_WorldPos = worldPos;
+            gl_Position = u_ViewProjection * vec4(worldPos, 1.0);
+        }
+    )";
+
+    std::string fragSrc = R"(
+        #version 330 core
+        in vec2 v_TexCoord;
+        in vec3 v_WorldPos;
+
+        uniform vec4 u_Color;
+        uniform vec3 u_CameraPos;
+        uniform int u_FogEnabled;
+        uniform vec3 u_FogColor;
+        uniform float u_FogDensity;
+
+        layout(location = 0) out vec4 FragColor;
+
+        void main() {
+            float d = length(v_TexCoord * 2.0 - 1.0);
+            float mask = smoothstep(1.0, 0.12, d);
+            if (mask <= 0.01) discard;
+
+            vec3 col = u_Color.rgb;
+            if (u_FogEnabled != 0) {
+                float viewDist = length(u_CameraPos - v_WorldPos);
+                float fogFactor = exp(-pow(viewDist * u_FogDensity, 2.0));
+                col = mix(u_FogColor, col, clamp(fogFactor, 0.0, 1.0));
+            }
+            FragColor = vec4(col, u_Color.a * mask);
+        }
+    )";
+
+    m_ParticleShader = Heron::Shader::Create(vertSrc, fragSrc);
+
+    m_ParticleQuadVAO = Heron::VertexArray::Create();
+    float quadVerts[] = {
+        -0.5f, -0.5f, 0.0f,  0.0f, 0.0f,
+         0.5f, -0.5f, 0.0f,  1.0f, 0.0f,
+         0.5f,  0.5f, 0.0f,  1.0f, 1.0f,
+        -0.5f,  0.5f, 0.0f,  0.0f, 1.0f
+    };
+    uint32_t quadIdx[] = { 0, 1, 2, 2, 3, 0 };
+    auto qVBO = Heron::VertexBuffer::Create(quadVerts, sizeof(quadVerts));
+    qVBO->SetLayout({
+        { Heron::ShaderDataType::Float3, "a_Position" },
+        { Heron::ShaderDataType::Float2, "a_TexCoord" }
+    });
+    m_ParticleQuadVAO->AddVertexBuffer(qVBO);
+    m_ParticleQuadVAO->SetIndexBuffer(Heron::IndexBuffer::Create(quadIdx, 6));
+}
+
+void ViewportWidget::RenderParticles(const glm::mat4& viewProj, const glm::vec3& camRight, const glm::vec3& camUp,
+                                     const glm::vec3& camPos, bool fogEnabled, const glm::vec3& fogColor, float fogDensity)
+{
+    if (!m_ActiveScene || !m_ParticleShader || !m_ParticleQuadVAO) return;
+    if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) return;
+
+    auto view = m_ActiveScene->GetRegistry().view<Heron::ParticleEmitterComponent>();
+    bool anyParticles = false;
+    for (auto e : view) {
+        if (!view.get<Heron::ParticleEmitterComponent>(e).Particles.empty()) {
+            anyParticles = true;
+            break;
+        }
+    }
+    if (!anyParticles) return;
+
+    glEnable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+
+    m_ParticleShader->Bind();
+    m_ParticleShader->SetMat4("u_ViewProjection", viewProj);
+    m_ParticleShader->SetFloat3("u_CamRight", camRight);
+    m_ParticleShader->SetFloat3("u_CamUp", camUp);
+    m_ParticleShader->SetFloat3("u_CameraPos", camPos);
+    m_ParticleShader->SetInt("u_FogEnabled", fogEnabled ? 1 : 0);
+    m_ParticleShader->SetFloat3("u_FogColor", fogColor);
+    m_ParticleShader->SetFloat("u_FogDensity", fogDensity);
+    m_ParticleQuadVAO->Bind();
+
+    for (auto e : view) {
+        const auto& pe = view.get<Heron::ParticleEmitterComponent>(e);
+        if (pe.Particles.empty()) continue;
+
+        if (pe.Additive) {
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        } else {
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+
+        for (const auto& p : pe.Particles) {
+            float t = 1.0f - (p.LifeRemaining / std::max(0.001f, p.Lifetime));
+            t = std::clamp(t, 0.0f, 1.0f);
+            float size = glm::mix(pe.StartSize, pe.EndSize, t);
+            if (size <= 0.001f) continue;
+
+            glm::vec4 col(
+                glm::mix(pe.StartColor[0], pe.EndColor[0], t),
+                glm::mix(pe.StartColor[1], pe.EndColor[1], t),
+                glm::mix(pe.StartColor[2], pe.EndColor[2], t),
+                glm::mix(pe.StartColor[3], pe.EndColor[3], t)
+            );
+            m_ParticleShader->SetFloat3("u_Center", glm::vec3(p.Position[0], p.Position[1], p.Position[2]));
+            m_ParticleShader->SetFloat("u_Size", size);
+            m_ParticleShader->SetFloat4("u_Color", col);
+            Heron::RenderCommand::DrawIndexed(m_ParticleQuadVAO);
+        }
+    }
+
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+}
+
+Heron::Ref<Heron::VertexArray> ViewportWidget::ResolveMeshVAO(const Heron::MeshComponent& mesh)
+{
+    Heron::Ref<Heron::VertexArray> vaoToBind;
+    if (mesh.Type == Heron::PrimitiveType::Custom && !mesh.ModelPath.empty()) {
+        if (m_CustomMeshes.find(mesh.ModelPath) == m_CustomMeshes.end()) {
+            m_CustomMeshes[mesh.ModelPath] = LoadCustomMesh(mesh.ModelPath);
+        }
+        vaoToBind = m_CustomMeshes[mesh.ModelPath];
+    } else {
+        auto it = m_PrimitiveMeshes.find((int)mesh.Type);
+        if (it != m_PrimitiveMeshes.end()) vaoToBind = it->second;
+    }
+    if (!vaoToBind) vaoToBind = m_PrimitiveMeshes[(int)Heron::PrimitiveType::Cube];
+    return vaoToBind;
+}
+
+void ViewportWidget::RenderShadowPass(const glm::mat4& lightSpaceMatrix)
+{
+    if (!m_ActiveScene || !m_ShadowFBO || !m_ShadowShader) return;
+    if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) return;
+
+    GLint prevVp[4] = { 0, 0, 1, 1 };
+    glGetIntegerv(GL_VIEWPORT, prevVp);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, m_ShadowFBO);
+    glViewport(0, 0, 2048, 2048);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glCullFace(GL_FRONT);
+
+    m_ShadowShader->Bind();
+    m_ShadowShader->SetMat4("u_LightSpaceMatrix", lightSpaceMatrix);
+
+    auto& registry = m_ActiveScene->GetRegistry();
+    auto meshView = registry.view<Heron::TransformComponent, Heron::MeshComponent>();
+    for (auto entity : meshView) {
+        auto& mesh = meshView.get<Heron::MeshComponent>(entity);
+        auto vao = ResolveMeshVAO(mesh);
+        if (!vao) continue;
+        Heron::Entity e{ entity, m_ActiveScene.get() };
+        m_ShadowShader->SetMat4("u_Model", e.GetWorldTransform());
+        vao->Bind();
+        Heron::RenderCommand::DrawIndexed(vao);
+    }
+
+    glDisable(GL_CULL_FACE);
+    auto terrainView = registry.view<Heron::TransformComponent, Heron::TerrainComponent>();
+    for (auto entity : terrainView) {
+        auto& terrain = terrainView.get<Heron::TerrainComponent>(entity);
+        if (!terrain.Mesh) terrain.Mesh = Heron::TerrainGenerator::GenerateTerrain(terrain);
+        if (!terrain.Mesh) continue;
+        Heron::Entity e{ entity, m_ActiveScene.get() };
+        m_ShadowShader->SetMat4("u_Model", e.GetWorldTransform());
+        terrain.Mesh->Bind();
+        Heron::RenderCommand::DrawIndexed(terrain.Mesh);
+    }
+
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+    glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
 }
 
 void ViewportWidget::CreateSkyboxShader()
@@ -738,7 +1133,7 @@ void ViewportWidget::initializeGL()
     m_GizmoLineVAO->SetIndexBuffer(Heron::IndexBuffer::Create(lineIdx, 2));
 
     m_GizmoCircleVAO = Heron::VertexArray::Create();
-    const int numSegments = 32;
+    const int numSegments = 64;
     std::vector<float> circleVerts;
     std::vector<uint32_t> circleIdx;
     for (int i = 0; i < numSegments; i++) {
@@ -755,6 +1150,67 @@ void ViewportWidget::initializeGL()
     circleVBO->SetLayout({ { Heron::ShaderDataType::Float3, "a_Position" } });
     m_GizmoCircleVAO->AddVertexBuffer(circleVBO);
     m_GizmoCircleVAO->SetIndexBuffer(Heron::IndexBuffer::Create(circleIdx.data(), circleIdx.size()));
+
+    // Solid 3D Cone pointing along +X (from x=0 to x=1, radius=0.36) for Move Arrowheads
+    {
+        m_GizmoConeVAO = Heron::VertexArray::Create();
+        const int coneSegs = 16;
+        const float coneR = 0.36f;
+        std::vector<float> coneVerts;
+        std::vector<uint32_t> coneIdx;
+        coneVerts.insert(coneVerts.end(), { 1.0f, 0.0f, 0.0f }); // 0: tip
+        coneVerts.insert(coneVerts.end(), { 0.0f, 0.0f, 0.0f }); // 1: base center
+        for (int i = 0; i < coneSegs; ++i) {
+            float a = 2.0f * (float)M_PI * (float)i / (float)coneSegs;
+            coneVerts.insert(coneVerts.end(), { 0.0f, coneR * cosf(a), coneR * sinf(a) });
+        }
+        for (int i = 0; i < coneSegs; ++i) {
+            uint32_t cur = 2 + (uint32_t)i;
+            uint32_t nxt = 2 + (uint32_t)((i + 1) % coneSegs);
+            coneIdx.insert(coneIdx.end(), { 0, cur, nxt });
+            coneIdx.insert(coneIdx.end(), { 1, nxt, cur });
+        }
+        auto coneVBO = Heron::VertexBuffer::Create(coneVerts.data(), (uint32_t)(coneVerts.size() * sizeof(float)));
+        coneVBO->SetLayout({ { Heron::ShaderDataType::Float3, "a_Position" } });
+        m_GizmoConeVAO->AddVertexBuffer(coneVBO);
+        m_GizmoConeVAO->SetIndexBuffer(Heron::IndexBuffer::Create(coneIdx.data(), (uint32_t)coneIdx.size()));
+    }
+
+    // Solid Unit Cube ([-0.5, 0.5]^3) for Scale Handles & Center Anchor
+    {
+        m_GizmoCubeVAO = Heron::VertexArray::Create();
+        float cVerts[] = {
+            -0.5f,-0.5f,-0.5f,  0.5f,-0.5f,-0.5f,  0.5f, 0.5f,-0.5f, -0.5f, 0.5f,-0.5f,
+            -0.5f,-0.5f, 0.5f,  0.5f,-0.5f, 0.5f,  0.5f, 0.5f, 0.5f, -0.5f, 0.5f, 0.5f
+        };
+        uint32_t cIdx[] = {
+            0,1,2, 2,3,0,  4,5,6, 6,7,4,
+            0,4,7, 7,3,0,  1,5,6, 6,2,1,
+            3,2,6, 6,7,3,  0,1,5, 5,4,0
+        };
+        auto cubeVBO = Heron::VertexBuffer::Create(cVerts, sizeof(cVerts));
+        cubeVBO->SetLayout({ { Heron::ShaderDataType::Float3, "a_Position" } });
+        m_GizmoCubeVAO->AddVertexBuffer(cubeVBO);
+        m_GizmoCubeVAO->SetIndexBuffer(Heron::IndexBuffer::Create(cIdx, 36));
+    }
+
+    // Wireframe Unit Box ([-1, 1]^3) for Collider Debug Rendering
+    {
+        m_ColliderBoxVAO = Heron::VertexArray::Create();
+        float wireVerts[] = {
+            -1.0f,-1.0f,-1.0f,  1.0f,-1.0f,-1.0f,  1.0f, 1.0f,-1.0f, -1.0f, 1.0f,-1.0f,
+            -1.0f,-1.0f, 1.0f,  1.0f,-1.0f, 1.0f,  1.0f, 1.0f, 1.0f, -1.0f, 1.0f, 1.0f
+        };
+        uint32_t wireIdx[] = {
+            0,1, 1,2, 2,3, 3,0,
+            4,5, 5,6, 6,7, 7,4,
+            0,4, 1,5, 2,6, 3,7
+        };
+        auto wireVBO = Heron::VertexBuffer::Create(wireVerts, sizeof(wireVerts));
+        wireVBO->SetLayout({ { Heron::ShaderDataType::Float3, "a_Position" } });
+        m_ColliderBoxVAO->AddVertexBuffer(wireVBO);
+        m_ColliderBoxVAO->SetIndexBuffer(Heron::IndexBuffer::Create(wireIdx, 24));
+    }
 
     // ===== Skybox Setup =====
     CreateSkyboxShader();
@@ -866,7 +1322,124 @@ void ViewportWidget::initializeGL()
     CreateMeshShader();
     CreateTerrainShader();
     CreateGrassShader();
+    CreateShadowResources();
+    CreateParticleResources();
     GeneratePrimitiveMeshes();
+}
+
+struct SceneLightingData {
+    glm::vec3 CameraPos{ 0.0f, 2.0f, 10.0f };
+    bool HasDirLight = false;
+    glm::vec3 DirLightDir{ 0.4f, -0.8f, -0.35f };
+    glm::vec3 DirLightColor{ 1.0f, 0.98f, 0.94f };
+    float DirLightIntensity = 1.0f;
+    bool CastShadows = false;
+    glm::mat4 LightSpaceMatrix{ 1.0f };
+
+    int PointLightCount = 0;
+    glm::vec3 PointLightPos[8]{};
+    glm::vec3 PointLightColor[8]{};
+    float PointLightIntensity[8]{};
+    float PointLightRange[8]{};
+
+    glm::vec3 AmbientColor{ 0.28f, 0.34f, 0.44f };
+    float AmbientIntensity = 0.35f;
+    bool FogEnabled = false;
+    glm::vec3 FogColor{ 0.52f, 0.64f, 0.78f };
+    float FogDensity = 0.012f;
+    float Exposure = 1.0f;
+};
+
+static SceneLightingData GatherSceneLighting(Heron::Scene* scene, const glm::vec3& camPos, const glm::vec3& camFwd)
+{
+    SceneLightingData out;
+    out.CameraPos = camPos;
+    if (!scene) return out;
+
+    auto& registry = scene->GetRegistry();
+
+    auto envView = registry.view<Heron::EnvironmentComponent>();
+    for (auto e : envView) {
+        const auto& env = envView.get<Heron::EnvironmentComponent>(e);
+        out.AmbientColor = { env.AmbientColor[0], env.AmbientColor[1], env.AmbientColor[2] };
+        out.AmbientIntensity = env.AmbientIntensity;
+        out.FogEnabled = env.FogEnabled;
+        out.FogColor = { env.FogColor[0], env.FogColor[1], env.FogColor[2] };
+        out.FogDensity = env.FogDensity;
+        out.Exposure = env.Exposure;
+        break;
+    }
+
+    auto lightView = registry.view<Heron::TransformComponent, Heron::LightComponent>();
+    for (auto entity : lightView) {
+        auto [tr, light] = lightView.get<Heron::TransformComponent, Heron::LightComponent>(entity);
+        if (light.Type == Heron::LightType::Directional) {
+            if (!out.HasDirLight) {
+                glm::mat4 rotMat = glm::rotate(glm::mat4(1.0f), tr.Rotation[0], glm::vec3(1, 0, 0))
+                                 * glm::rotate(glm::mat4(1.0f), tr.Rotation[1], glm::vec3(0, 1, 0))
+                                 * glm::rotate(glm::mat4(1.0f), tr.Rotation[2], glm::vec3(0, 0, 1));
+                out.DirLightDir = glm::normalize(glm::vec3(rotMat * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
+                out.DirLightColor = { light.Color[0], light.Color[1], light.Color[2] };
+                out.DirLightIntensity = light.Intensity;
+                out.HasDirLight = true;
+                out.CastShadows = light.CastShadows;
+
+                if (out.CastShadows) {
+                    glm::vec3 focus = camPos + camFwd * 18.0f;
+                    focus.y = 0.0f;
+                    glm::vec3 up = (std::abs(out.DirLightDir.y) > 0.98f) ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+                    glm::vec3 lightPos = focus - out.DirLightDir * 85.0f;
+                    glm::mat4 lightViewMat = glm::lookAt(lightPos, focus, up);
+                    glm::mat4 lightProjMat = glm::ortho(-55.0f, 55.0f, -55.0f, 55.0f, 1.0f, 200.0f);
+                    out.LightSpaceMatrix = lightProjMat * lightViewMat;
+                }
+            }
+        } else if (light.Type == Heron::LightType::Point && out.PointLightCount < 8) {
+            Heron::Entity le{ entity, scene };
+            glm::mat4 world = le.GetWorldTransform();
+            int idx = out.PointLightCount++;
+            out.PointLightPos[idx] = glm::vec3(world[3]);
+            out.PointLightColor[idx] = { light.Color[0], light.Color[1], light.Color[2] };
+            out.PointLightIntensity[idx] = light.Intensity;
+            out.PointLightRange[idx] = light.Range;
+        }
+    }
+
+    return out;
+}
+
+static void ApplyLightingUniforms(const Heron::Ref<Heron::Shader>& shader, const SceneLightingData& data, uint32_t shadowTex, bool fullLights)
+{
+    shader->SetFloat3("u_CameraPos", data.CameraPos);
+    shader->SetFloat3("u_AmbientColor", data.AmbientColor);
+    shader->SetFloat("u_AmbientIntensity", data.AmbientIntensity);
+    shader->SetInt("u_FogEnabled", data.FogEnabled ? 1 : 0);
+    shader->SetFloat3("u_FogColor", data.FogColor);
+    shader->SetFloat("u_FogDensity", data.FogDensity);
+    shader->SetFloat("u_Exposure", data.Exposure);
+
+    if (!fullLights) return;
+
+    shader->SetMat4("u_LightSpaceMatrix", data.LightSpaceMatrix);
+    shader->SetInt("u_HasDirLight", data.HasDirLight ? 1 : 0);
+    shader->SetFloat3("u_DirLightDir", data.DirLightDir);
+    shader->SetFloat3("u_DirLightColor", data.DirLightColor);
+    shader->SetFloat("u_DirLightIntensity", data.DirLightIntensity);
+    shader->SetInt("u_ShadowsEnabled", (data.HasDirLight && data.CastShadows && shadowTex != 0) ? 1 : 0);
+
+    glActiveTexture(GL_TEXTURE6);
+    glBindTexture(GL_TEXTURE_2D, shadowTex);
+    shader->SetInt("u_ShadowMap", 6);
+    glActiveTexture(GL_TEXTURE0);
+
+    shader->SetInt("u_PointLightCount", data.PointLightCount);
+    for (int i = 0; i < data.PointLightCount; ++i) {
+        std::string idx = std::to_string(i);
+        shader->SetFloat3("u_PointLightPos[" + idx + "]", data.PointLightPos[i]);
+        shader->SetFloat3("u_PointLightColor[" + idx + "]", data.PointLightColor[i]);
+        shader->SetFloat("u_PointLightIntensity[" + idx + "]", data.PointLightIntensity[i]);
+        shader->SetFloat("u_PointLightRange[" + idx + "]", data.PointLightRange[i]);
+    }
 }
 
 // ============================================================
@@ -877,6 +1450,8 @@ void ViewportWidget::RenderEntities()
     if (!m_ActiveScene) return;
 
     glm::mat4 viewProj = m_Camera.GetViewProjection();
+    glm::vec3 camPos = m_Camera.GetPosition();
+    glm::vec3 camFwd = m_Camera.GetForwardDirection();
 
     if (m_ViewMode == ViewMode::Game) {
         auto cameraView = m_ActiveScene->GetRegistry().view<Heron::TransformComponent, Heron::CameraComponent>();
@@ -893,23 +1468,17 @@ void ViewportWidget::RenderEntities()
 
                 Heron::Entity camEntity = { entity, m_ActiveScene.get() };
                 glm::mat4 model = camEntity.GetWorldTransform();
-                
-                // Extract only Translation and Rotation to avoid scale distortion in View matrix
-                glm::vec3 scale;
+
+                glm::vec3 scale, translation, skew;
                 glm::quat rotation;
-                glm::vec3 translation;
-                glm::vec3 skew;
                 glm::vec4 perspective;
                 glm::decompose(model, scale, rotation, translation, skew, perspective);
-                
+
                 glm::mat4 cleanModel = glm::translate(glm::mat4(1.0f), translation) * glm::mat4_cast(rotation);
                 glm::mat4 view = glm::inverse(cleanModel);
-                
-                static int s_LogCounter = 0;
-                if (s_LogCounter++ % 60 == 0) {
-                    HRN_CORE_INFO("Game Camera World Pos: {0}, {1}, {2}", translation.x, translation.y, translation.z);
-                }
-                
+
+                camPos = translation;
+                camFwd = rotation * glm::vec3(0.0f, 0.0f, -1.0f);
                 viewProj = projection * view;
                 break;
             }
@@ -925,58 +1494,31 @@ void ViewportWidget::RenderEntities()
         }
     }
 
+    SceneLightingData lighting = GatherSceneLighting(m_ActiveScene.get(), camPos, camFwd);
+
     m_MeshShader->Bind();
     m_MeshShader->SetMat4("u_ViewProjection", viewProj);
 
-    auto& registry = m_ActiveScene->GetRegistry();
-
-    // Find the first directional light (shared by both OpenGL and Vulkan paths)
-    bool hasLight = false;
-    glm::vec3 lightDir(0.0f);
-    glm::vec3 lightColor(1.0f);
-    float lightIntensity = 1.0f;
-
-    auto lightView = registry.view<Heron::TransformComponent, Heron::LightComponent>();
-    for (auto entity : lightView) {
-        auto [transform, light] = lightView.get<Heron::TransformComponent, Heron::LightComponent>(entity);
-        
-        glm::mat4 rotMat = glm::rotate(glm::mat4(1.0f), transform.Rotation[0], glm::vec3(1, 0, 0))
-                         * glm::rotate(glm::mat4(1.0f), transform.Rotation[1], glm::vec3(0, 1, 0))
-                         * glm::rotate(glm::mat4(1.0f), transform.Rotation[2], glm::vec3(0, 0, 1));
-        lightDir = glm::normalize(glm::vec3(rotMat * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
-        lightColor = glm::vec3(light.Color[0], light.Color[1], light.Color[2]);
-        lightIntensity = light.Intensity;
-        hasLight = true;
-        break; // Only support one directional light for now
-    }
-
-    // OpenGL path: set uniforms individually
-    m_MeshShader->SetInt("u_HasLight", hasLight ? 1 : 0);
-    if (hasLight) {
-        m_MeshShader->SetFloat3("u_LightDir", lightDir);
-        m_MeshShader->SetFloat3("u_LightColor", lightColor);
-        m_MeshShader->SetFloat("u_LightIntensity", lightIntensity);
-    }
-
-    // Vulkan path: upload all scene data to UBO in one shot
-    if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) {
+    if (Heron::RendererAPI::GetAPI() != Heron::RendererAPI::API::Vulkan) {
+        ApplyLightingUniforms(m_MeshShader, lighting, m_ShadowDepthTex, true);
+    } else {
         Heron::VulkanShader::SceneData sceneData{};
         sceneData.ViewProjection = viewProj;
-        sceneData.HasLight = hasLight ? 1 : 0;
-        if (hasLight) {
-            sceneData.LightDir = glm::vec4(lightDir, 0.0f);
-            sceneData.LightColor = glm::vec4(lightColor, 0.0f);
-            sceneData.LightIntensity = lightIntensity;
+        sceneData.HasLight = lighting.HasDirLight ? 1 : 0;
+        if (lighting.HasDirLight) {
+            sceneData.LightDir = glm::vec4(lighting.DirLightDir, 0.0f);
+            sceneData.LightColor = glm::vec4(lighting.DirLightColor, 0.0f);
+            sceneData.LightIntensity = lighting.DirLightIntensity;
         }
         if (m_MeshShader) std::static_pointer_cast<Heron::VulkanShader>(m_MeshShader)->SetSceneData(sceneData);
         if (m_GizmoShader) std::static_pointer_cast<Heron::VulkanShader>(m_GizmoShader)->SetSceneData(sceneData);
         if (m_GridShader) std::static_pointer_cast<Heron::VulkanShader>(m_GridShader)->SetSceneData(sceneData);
     }
 
+    auto& registry = m_ActiveScene->GetRegistry();
     auto view = registry.view<Heron::TransformComponent, Heron::MeshComponent>();
 
     for (auto entity : view) {
-        auto& transform = view.get<Heron::TransformComponent>(entity);
         auto& mesh = view.get<Heron::MeshComponent>(entity);
 
         Heron::Entity e{ entity, m_ActiveScene.get() };
@@ -986,20 +1528,8 @@ void ViewportWidget::RenderEntities()
         m_MeshShader->SetFloat4("u_Color", glm::vec4(
             mesh.Color[0], mesh.Color[1], mesh.Color[2], mesh.Color[3]
         ));
-        
-        Heron::Ref<Heron::VertexArray> vaoToBind;
-        if (mesh.Type == Heron::PrimitiveType::Custom && !mesh.ModelPath.empty()) {
-            if (m_CustomMeshes.find(mesh.ModelPath) == m_CustomMeshes.end()) {
-                m_CustomMeshes[mesh.ModelPath] = LoadCustomMesh(mesh.ModelPath);
-            }
-            vaoToBind = m_CustomMeshes[mesh.ModelPath];
-        } else {
-            auto it = m_PrimitiveMeshes.find((int)mesh.Type);
-            if (it != m_PrimitiveMeshes.end()) vaoToBind = it->second;
-        }
-        
-        // Fallback to cube if custom failed to load
-        if (!vaoToBind) vaoToBind = m_PrimitiveMeshes[(int)Heron::PrimitiveType::Cube];
+
+        Heron::Ref<Heron::VertexArray> vaoToBind = ResolveMeshVAO(mesh);
 
         if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) {
             auto pass = m_VulkanSwapchain->GetRenderPass();
@@ -1017,14 +1547,11 @@ void ViewportWidget::RenderEntities()
         if (vaoToBind) {
             vaoToBind->Bind();
             if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) {
-                // In Vulkan, we push constants *after* binding the pipeline but before drawing
                 std::static_pointer_cast<Heron::VulkanShader>(m_MeshShader)->Bind();
             }
             Heron::RenderCommand::DrawIndexed(vaoToBind);
         }
     }
-
-
 }
 
 // ============================================================
@@ -1053,7 +1580,33 @@ void ViewportWidget::paintGL()
 			return;
 		}
 	} else {
-		Heron::RenderCommand::SetClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+		glm::vec3 activeCamPos = m_Camera.GetPosition();
+		glm::vec3 activeCamFwd = m_Camera.GetForwardDirection();
+		if (m_ViewMode == ViewMode::Game && m_ActiveScene) {
+			auto cameraView = m_ActiveScene->GetRegistry().view<Heron::TransformComponent, Heron::CameraComponent>();
+			for (auto camEnt : cameraView) {
+				auto [camTr, camComp] = cameraView.get<Heron::TransformComponent, Heron::CameraComponent>(camEnt);
+				if (camComp.Primary) {
+					Heron::Entity ce{ camEnt, m_ActiveScene.get() };
+					glm::vec3 sc, tr, sk; glm::quat rot; glm::vec4 persp;
+					glm::decompose(ce.GetWorldTransform(), sc, rot, tr, sk, persp);
+					activeCamPos = tr;
+					activeCamFwd = rot * glm::vec3(0.0f, 0.0f, -1.0f);
+					break;
+				}
+			}
+		}
+
+		SceneLightingData frameLighting = GatherSceneLighting(m_ActiveScene.get(), activeCamPos, activeCamFwd);
+		if (frameLighting.HasDirLight && frameLighting.CastShadows) {
+			RenderShadowPass(frameLighting.LightSpaceMatrix);
+		}
+
+		if (frameLighting.FogEnabled) {
+			Heron::RenderCommand::SetClearColor(frameLighting.FogColor.r, frameLighting.FogColor.g, frameLighting.FogColor.b, 1.0f);
+		} else {
+			Heron::RenderCommand::SetClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+		}
 		Heron::RenderCommand::Clear();
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1136,6 +1689,8 @@ void ViewportWidget::paintGL()
     // 1.5) Draw Terrain entities & Grass
     if (m_ActiveScene) {
         glm::mat4 terrainViewProj = m_Camera.GetViewProjection();
+        glm::vec3 terrainCamPos = m_Camera.GetPosition();
+        glm::vec3 terrainCamFwd = m_Camera.GetForwardDirection();
         if (m_ViewMode == ViewMode::Game) {
             auto cameraView = m_ActiveScene->GetRegistry().view<Heron::TransformComponent, Heron::CameraComponent>();
             for (auto camEnt : cameraView) {
@@ -1147,27 +1702,15 @@ void ViewportWidget::paintGL()
                     glm::vec3 sc, tr, sk; glm::quat rot; glm::vec4 persp;
                     glm::decompose(ce.GetWorldTransform(), sc, rot, tr, sk, persp);
                     glm::mat4 view = glm::inverse(glm::translate(glm::mat4(1.0f), tr) * glm::mat4_cast(rot));
+                    terrainCamPos = tr;
+                    terrainCamFwd = rot * glm::vec3(0.0f, 0.0f, -1.0f);
                     terrainViewProj = proj * view;
                     break;
                 }
             }
         }
 
-        bool hasLight = false;
-        glm::vec3 lightDir(0.0f), lightColor(1.0f);
-        float lightIntensity = 1.0f;
-        auto lightView = m_ActiveScene->GetRegistry().view<Heron::TransformComponent, Heron::LightComponent>();
-        for (auto le : lightView) {
-            auto [lt, lc] = lightView.get<Heron::TransformComponent, Heron::LightComponent>(le);
-            glm::mat4 rotMat = glm::rotate(glm::mat4(1.0f), lt.Rotation[0], glm::vec3(1, 0, 0))
-                             * glm::rotate(glm::mat4(1.0f), lt.Rotation[1], glm::vec3(0, 1, 0))
-                             * glm::rotate(glm::mat4(1.0f), lt.Rotation[2], glm::vec3(0, 0, 1));
-            lightDir = glm::normalize(glm::vec3(rotMat * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
-            lightColor = glm::vec3(lc.Color[0], lc.Color[1], lc.Color[2]);
-            lightIntensity = lc.Intensity;
-            hasLight = true;
-            break;
-        }
+        SceneLightingData terrainLighting = GatherSceneLighting(m_ActiveScene.get(), terrainCamPos, terrainCamFwd);
 
         auto terrainView = m_ActiveScene->GetRegistry().view<Heron::TransformComponent, Heron::TerrainComponent>();
         for (auto entity : terrainView) {
@@ -1205,10 +1748,7 @@ void ViewportWidget::paintGL()
                     m_TerrainShader->SetMat4("u_ViewProjection", terrainViewProj);
                     m_TerrainShader->SetMat4("u_Model", model);
                     m_TerrainShader->SetFloat("u_TerrainSize", terrain.Size);
-                    m_TerrainShader->SetInt("u_HasLight", hasLight ? 1 : 0);
-                    m_TerrainShader->SetFloat3("u_LightDir", lightDir);
-                    m_TerrainShader->SetFloat3("u_LightColor", lightColor);
-                    m_TerrainShader->SetFloat("u_LightIntensity", lightIntensity);
+                    ApplyLightingUniforms(m_TerrainShader, terrainLighting, m_ShadowDepthTex, true);
 
                     terrain.SplatmapTexture->Bind(0);
                     m_TerrainShader->SetInt("u_Splatmap", 0);
@@ -1241,6 +1781,7 @@ void ViewportWidget::paintGL()
                         m_GrassShader->SetMat4("u_ViewProjection", terrainViewProj);
                         m_GrassShader->SetMat4("u_Model", model);
                         m_GrassShader->SetFloat("u_Time", m_ElapsedTime);
+                        ApplyLightingUniforms(m_GrassShader, terrainLighting, 0, false);
                         if (terrain.GrassTexture) {
                             terrain.GrassTexture->Bind(0);
                             m_GrassShader->SetInt("u_HasGrassTex", 1);
@@ -1273,6 +1814,26 @@ void ViewportWidget::paintGL()
                 }
             }
         }
+
+        if (!isVulkan) {
+            glm::vec3 camRight = m_Camera.GetRightDirection();
+            glm::vec3 camUp = m_Camera.GetUpDirection();
+            if (m_ViewMode == ViewMode::Game) {
+                auto cameraView = m_ActiveScene->GetRegistry().view<Heron::TransformComponent, Heron::CameraComponent>();
+                for (auto camEnt : cameraView) {
+                    if (cameraView.get<Heron::CameraComponent>(camEnt).Primary) {
+                        Heron::Entity ce{ camEnt, m_ActiveScene.get() };
+                        glm::vec3 sc, tr, sk; glm::quat rot; glm::vec4 persp;
+                        glm::decompose(ce.GetWorldTransform(), sc, rot, tr, sk, persp);
+                        camRight = rot * glm::vec3(1.0f, 0.0f, 0.0f);
+                        camUp    = rot * glm::vec3(0.0f, 1.0f, 0.0f);
+                        break;
+                    }
+                }
+            }
+            RenderParticles(terrainViewProj, camRight, camUp, terrainCamPos,
+                            terrainLighting.FogEnabled, terrainLighting.FogColor, terrainLighting.FogDensity);
+        }
     }
 
 	// 2) Draw infinite grid (only in Scene mode)
@@ -1301,8 +1862,9 @@ void ViewportWidget::paintGL()
 		Heron::RenderCommand::DrawIndexed(m_GridVAO);
 	}
 
-	// 3) Draw Gizmo (only in Scene mode)
+	// 3) Draw Colliders & Gizmo (only in Scene mode)
 	if (m_ViewMode == ViewMode::Scene) {
+		DrawColliderWireframe();
 		DrawGizmo();
 	}
 
@@ -1310,6 +1872,78 @@ void ViewportWidget::paintGL()
 		m_VulkanSwapchain->EndFrame();
 	} else {
 		glDisable(GL_BLEND);
+
+		const auto& uiElements = Heron::UISystem::GetElements();
+		if (!uiElements.empty()) {
+			glUseProgram(0);
+			glBindVertexArray(0);
+			glDisable(GL_DEPTH_TEST);
+			glDisable(GL_CULL_FACE);
+
+			QPainter painter(this);
+			painter.setRenderHint(QPainter::Antialiasing);
+			painter.setRenderHint(QPainter::TextAntialiasing);
+
+			for (const auto& el : uiElements) {
+				QColor col(
+					(int)std::clamp(el.Color[0] * 255.0f, 0.0f, 255.0f),
+					(int)std::clamp(el.Color[1] * 255.0f, 0.0f, 255.0f),
+					(int)std::clamp(el.Color[2] * 255.0f, 0.0f, 255.0f),
+					(int)std::clamp(el.Color[3] * 255.0f, 0.0f, 255.0f)
+				);
+
+				if (el.Type == Heron::UIElementType::Panel) {
+					painter.setPen(QPen(QColor(46, 52, 64, 220), 1.0));
+					painter.setBrush(col);
+					painter.drawRoundedRect(QRectF(el.X, el.Y, el.Width, el.Height), el.Radius, el.Radius);
+				} else if (el.Type == Heron::UIElementType::ProgressBar) {
+					QRectF bgRect(el.X, el.Y, el.Width, el.Height);
+					painter.setPen(QPen(QColor(46, 52, 64, 220), 1.0));
+					painter.setBrush(QColor(18, 20, 26, 220));
+					painter.drawRoundedRect(bgRect, 4.0, 4.0);
+
+					float fillW = std::max(0.0f, el.Width * el.Value);
+					if (fillW > 1.0f) {
+						painter.setPen(Qt::NoPen);
+						painter.setBrush(col);
+						painter.drawRoundedRect(QRectF(el.X, el.Y, fillW, el.Height), 4.0, 4.0);
+					}
+				} else if (el.Type == Heron::UIElementType::Button) {
+					QRectF btnRect(el.X, el.Y, el.Width, el.Height);
+					QColor bg = el.Hovered ? QColor(37, 99, 235, 240) : QColor(31, 36, 46, 230);
+					QColor border = el.Hovered ? QColor(96, 165, 250, 255) : QColor(59, 68, 84, 255);
+					painter.setPen(QPen(border, 1.5));
+					painter.setBrush(bg);
+					painter.drawRoundedRect(btnRect, 5.0, 5.0);
+
+					QFont f("Segoe UI", 11, QFont::DemiBold);
+					painter.setFont(f);
+					painter.setPen(QColor(243, 244, 246));
+					painter.drawText(btnRect, Qt::AlignCenter, QString::fromStdString(el.Text));
+				} else if (el.Type == Heron::UIElementType::Crosshair) {
+					float cx = (float)width() * 0.5f;
+					float cy = (float)height() * 0.5f;
+					float half = el.Width;
+					float gap = std::max(2.0f, half * 0.28f);
+					painter.setPen(QPen(col, el.Height, Qt::SolidLine, Qt::RoundCap));
+					painter.drawLine(QPointF(cx - half, cy), QPointF(cx - gap, cy));
+					painter.drawLine(QPointF(cx + gap, cy), QPointF(cx + half, cy));
+					painter.drawLine(QPointF(cx, cy - half), QPointF(cx, cy - gap));
+					painter.drawLine(QPointF(cx, cy + gap), QPointF(cx, cy + half));
+				} else if (el.Type == Heron::UIElementType::Text) {
+					QFont f("Segoe UI");
+					f.setPixelSize((int)std::max(8.0f, el.FontSize));
+					f.setWeight(QFont::DemiBold);
+					painter.setFont(f);
+					// Subtle drop shadow for readability
+					painter.setPen(QColor(0, 0, 0, 170));
+					painter.drawText(QPointF(el.X + 1.0, el.Y + el.FontSize + 1.0), QString::fromStdString(el.Text));
+					painter.setPen(col);
+					painter.drawText(QPointF(el.X, el.Y + el.FontSize), QString::fromStdString(el.Text));
+				}
+			}
+			painter.end();
+		}
 	}
 }
 
@@ -1366,6 +2000,7 @@ void ViewportWidget::SetSceneState(SceneState state)
     }
 
     m_SelectedEntity = {};
+    Heron::UISystem::Clear();
     emit SceneChanged(m_ActiveScene.get());
     emit EntitySpawned(); // Quick hack to refresh hierarchy and properties
 }
@@ -1373,6 +2008,7 @@ void ViewportWidget::SetSceneState(SceneState state)
 void ViewportWidget::updateGameLoop()
 {
     m_ElapsedTime += 0.016f;
+    Heron::UISystem::SetViewportSize(width(), height());
     if (m_ActiveScene) {
         // Keep 3D audio listener synced to Editor Camera when in Scene view (or if no primary CameraComponent exists)
         bool hasPrimaryCam = false;
@@ -1387,11 +2023,33 @@ void ViewportWidget::updateGameLoop()
             Heron::AudioSystem::SetListenerTransform(pos.x, pos.y, pos.z, fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
         }
 
+        Heron::UISystem::BeginFrame();
         if (m_SceneState == SceneState::Play) {
             m_ActiveScene->OnUpdateRuntime(0.016f);
-        }
-        else
+            Heron::UISystem::ConsumeClick();
+        } else {
             m_ActiveScene->OnUpdateEditor(0.016f);
+            if (m_ViewMode == ViewMode::Game) {
+                auto uiView = m_ActiveScene->GetRegistry().view<Heron::UIWidgetComponent>();
+                for (auto e : uiView) {
+                    const auto& w = uiView.get<Heron::UIWidgetComponent>(e);
+                    if (!w.Visible) continue;
+                    if (w.Type == Heron::UIWidgetType::Panel) {
+                        Heron::UISystem::Panel(w.Position[0], w.Position[1], w.Size[0], w.Size[1],
+                                               w.Color[0], w.Color[1], w.Color[2], w.Color[3]);
+                    } else if (w.Type == Heron::UIWidgetType::ProgressBar) {
+                        Heron::UISystem::ProgressBar(w.Position[0], w.Position[1], w.Size[0], w.Size[1],
+                                                     w.Value, w.Color[0], w.Color[1], w.Color[2], w.Color[3]);
+                    } else if (w.Type == Heron::UIWidgetType::Crosshair) {
+                        Heron::UISystem::Crosshair(w.Size[0] * 0.1f, 2.0f,
+                                                   w.Color[0], w.Color[1], w.Color[2], w.Color[3]);
+                    } else {
+                        Heron::UISystem::Text(w.Text, w.Position[0], w.Position[1], w.FontSize,
+                                              w.Color[0], w.Color[1], w.Color[2], w.Color[3]);
+                    }
+                }
+            }
+        }
     }
     update();
 }
@@ -1412,11 +2070,20 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
     menu.addSeparator();
     QAction* cameraAction = menu.addAction("Add Camera");
     QAction* audioAction = menu.addAction("Add Audio Source");
+    QAction* uiAction = menu.addAction("Add UI Widget");
     QAction* emptyAction = menu.addAction("Add Empty Entity");
 
     connect(cubeAction, &QAction::triggered, this, &ViewportWidget::spawnCube);
     connect(planeAction, &QAction::triggered, this, &ViewportWidget::spawnPlane);
     connect(cylinderAction, &QAction::triggered, this, &ViewportWidget::spawnCylinder);
+    connect(uiAction, &QAction::triggered, this, [this]() {
+        m_SpawnCounter++;
+        auto entity = m_ActiveScene->CreateEntity("HUD_Widget_" + std::to_string(m_SpawnCounter));
+        entity.AddComponent<Heron::UIWidgetComponent>();
+        m_SelectedEntity = entity;
+        emit EntitySpawned();
+        emit EntitySelected(entity);
+    });
     connect(audioAction, &QAction::triggered, this, [this]() {
         m_SpawnCounter++;
         auto entity = m_ActiveScene->CreateEntity("AudioSource_" + std::to_string(m_SpawnCounter));
@@ -1534,71 +2201,25 @@ void ViewportWidget::leaveEvent(QEvent* event)
 
 void ViewportWidget::mousePressEvent(QMouseEvent* event)
 {
+    if (m_SceneState == SceneState::Play) {
+        Heron::UISystem::SetMouseState((float)event->position().x(), (float)event->position().y(),
+                                       event->button() == Qt::LeftButton, event->button() == Qt::LeftButton);
+    }
     if (m_ViewMode == ViewMode::Game) return;
 
     m_LastMousePosition = event->position();
     m_RightClickDragged = false;
     setFocus();
 
-    if (event->button() == Qt::LeftButton && m_GizmoMode != GizmoMode::None && m_SelectedEntity) {
-
-        auto& transform = m_SelectedEntity.GetComponent<Heron::TransformComponent>();
-        glm::vec3 objPos(transform.Translation[0], transform.Translation[1], transform.Translation[2]);
-        
-        glm::vec3 rayOrigin, rayDir;
-        ScreenToWorldRay(event->position().x(), event->position().y(), rayOrigin, rayDir);
-
-        m_ActiveGizmoAxis = -1;
-        float bestDist = 9999.0f;
-        float hitT = 0.0f;
-        
-        float handleSize = 1.5f;
-
-        if (m_GizmoMode == GizmoMode::Translate) {
-            // X Axis
-            float tX; float dX = RayLineDistance(rayOrigin, rayDir, objPos, glm::vec3(1,0,0), tX);
-            if (dX < 0.2f && tX > 0 && tX < handleSize && dX < bestDist) { bestDist = dX; m_ActiveGizmoAxis = 0; hitT = tX; }
-            // Y Axis
-            float tY; float dY = RayLineDistance(rayOrigin, rayDir, objPos, glm::vec3(0,1,0), tY);
-            if (dY < 0.2f && tY > 0 && tY < handleSize && dY < bestDist) { bestDist = dY; m_ActiveGizmoAxis = 1; hitT = tY; }
-            // Z Axis
-            float tZ; float dZ = RayLineDistance(rayOrigin, rayDir, objPos, glm::vec3(0,0,1), tZ);
-            if (dZ < 0.2f && tZ > 0 && tZ < handleSize && dZ < bestDist) { bestDist = dZ; m_ActiveGizmoAxis = 2; hitT = tZ; }
-        }
-        else if (m_GizmoMode == GizmoMode::Scale) {
-            // Uniform Scale diagonal axis (1,1,1)
-            glm::vec3 scaleDir = glm::normalize(glm::vec3(1,1,1));
-            float tS; float dS = RayLineDistance(rayOrigin, rayDir, objPos, scaleDir, tS);
-            if (dS < 0.3f && tS > 0 && tS < handleSize*1.5f) {
-                m_ActiveGizmoAxis = 3;
-                hitT = tS;
-            }
-        }
-        else if (m_GizmoMode == GizmoMode::Rotate) {
-            // Rings on X, Y, Z planes
-            float radius = 1.2f;
-            float tX, tY, tZ;
-            if (RayPlaneIntersection(rayOrigin, rayDir, objPos, glm::vec3(1,0,0), tX)) {
-                glm::vec3 hitPoint = rayOrigin + rayDir * tX;
-                float distToRing = std::abs(glm::length(hitPoint - objPos) - radius);
-                if (distToRing < 0.2f && distToRing < bestDist) { bestDist = distToRing; m_ActiveGizmoAxis = 0; hitT = tX; }
-            }
-            if (RayPlaneIntersection(rayOrigin, rayDir, objPos, glm::vec3(0,1,0), tY)) {
-                glm::vec3 hitPoint = rayOrigin + rayDir * tY;
-                float distToRing = std::abs(glm::length(hitPoint - objPos) - radius);
-                if (distToRing < 0.2f && distToRing < bestDist) { bestDist = distToRing; m_ActiveGizmoAxis = 1; hitT = tY; }
-            }
-            if (RayPlaneIntersection(rayOrigin, rayDir, objPos, glm::vec3(0,0,1), tZ)) {
-                glm::vec3 hitPoint = rayOrigin + rayDir * tZ;
-                float distToRing = std::abs(glm::length(hitPoint - objPos) - radius);
-                if (distToRing < 0.2f && distToRing < bestDist) { bestDist = distToRing; m_ActiveGizmoAxis = 2; hitT = tZ; }
-            }
-        }
-
-        if (m_ActiveGizmoAxis != -1) {
+    if (event->button() == Qt::LeftButton && m_GizmoMode != GizmoMode::None && m_SelectedEntity && !(event->modifiers() & Qt::AltModifier)) {
+        glm::vec3 startPt(0.0f);
+        int hitAxis = HitTestGizmo((int)event->position().x(), (int)event->position().y(), startPt);
+        if (hitAxis != -1) {
+            auto& transform = m_SelectedEntity.GetComponent<Heron::TransformComponent>();
+            m_ActiveGizmoAxis = hitAxis;
             m_GizmoDragging = true;
-            m_DragStartPoint = rayOrigin + rayDir * hitT;
-            m_DragStartEntityPos = objPos;
+            m_DragStartPoint = startPt;
+            m_DragStartEntityPos = glm::vec3(transform.Translation[0], transform.Translation[1], transform.Translation[2]);
             m_DragStartEntityRot = glm::vec3(transform.Rotation[0], transform.Rotation[1], transform.Rotation[2]);
             m_DragStartEntityScale = glm::vec3(transform.Scale[0], transform.Scale[1], transform.Scale[2]);
             return; // Consume event
@@ -1608,6 +2229,14 @@ void ViewportWidget::mousePressEvent(QMouseEvent* event)
     // Terrain Sculpting / Painting / Grass Laying
     if (event->button() == Qt::LeftButton && ApplyTerrainBrush((int)event->position().x(), (int)event->position().y())) {
         return; // Consume event
+    }
+
+    // Viewport Click-to-Select (Ray Picking)
+    if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier)) {
+        Heron::Entity picked = PickEntityAt((int)event->position().x(), (int)event->position().y());
+        m_SelectedEntity = picked;
+        emit EntitySelected(m_SelectedEntity);
+        update();
     }
 }
 
@@ -1660,6 +2289,17 @@ void ViewportWidget::mouseReleaseEvent(QMouseEvent* event)
     if (m_ViewMode == ViewMode::Game) return;
 
     if (m_GizmoDragging && event->button() == Qt::LeftButton) {
+        if (m_SelectedEntity && m_SelectedEntity.HasComponent<Heron::TransformComponent>()) {
+            auto& tc = m_SelectedEntity.GetComponent<Heron::TransformComponent>();
+            glm::vec3 newPos(tc.Translation[0], tc.Translation[1], tc.Translation[2]);
+            glm::vec3 newRot(tc.Rotation[0], tc.Rotation[1], tc.Rotation[2]);
+            glm::vec3 newScale(tc.Scale[0], tc.Scale[1], tc.Scale[2]);
+            if (newPos != m_DragStartEntityPos || newRot != m_DragStartEntityRot || newScale != m_DragStartEntityScale) {
+                emit TransformCommitted(m_SelectedEntity,
+                                        m_DragStartEntityPos, m_DragStartEntityRot, m_DragStartEntityScale,
+                                        newPos, newRot, newScale);
+            }
+        }
         m_GizmoDragging = false;
         m_ActiveGizmoAxis = -1;
     }
@@ -1672,6 +2312,10 @@ void ViewportWidget::mouseReleaseEvent(QMouseEvent* event)
 
 void ViewportWidget::mouseMoveEvent(QMouseEvent* event)
 {
+    if (m_SceneState == SceneState::Play) {
+        Heron::UISystem::SetMouseState((float)event->position().x(), (float)event->position().y(),
+                                       (event->buttons() & Qt::LeftButton) != 0, false);
+    }
     if (m_ViewMode == ViewMode::Game) return;
 
     QPointF currentPosition = event->position();
@@ -1706,19 +2350,22 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* event)
             transform.Translation[m_ActiveGizmoAxis] = SnapToIncrement(m_DragStartEntityPos[m_ActiveGizmoAxis] + deltaTrans[m_ActiveGizmoAxis], 0.01f);
         }
         else if (m_GizmoMode == GizmoMode::Scale) {
-            glm::vec3 scaleDir = glm::normalize(glm::vec3(1,1,1));
-            float t;
-            RayLineDistance(rayOrigin, rayDir, m_DragStartEntityPos, scaleDir, t);
-            
-            glm::vec3 projectedPoint = m_DragStartEntityPos + scaleDir * t;
-            float dragDist = glm::dot(projectedPoint - m_DragStartPoint, scaleDir);
-            
-            // Multiply dragDist to make it less sensitive
-            float scaleDelta = SnapToIncrement(dragDist * 0.5f, 0.001f);
-            
-            transform.Scale[0] = m_DragStartEntityScale.x + scaleDelta;
-            transform.Scale[1] = m_DragStartEntityScale.y + scaleDelta;
-            transform.Scale[2] = m_DragStartEntityScale.z + scaleDelta;
+            if (m_ActiveGizmoAxis >= 0 && m_ActiveGizmoAxis <= 2) {
+                glm::vec3 axis(0.0f);
+                axis[m_ActiveGizmoAxis] = 1.0f;
+                float t = 0.0f;
+                RayLineDistance(rayOrigin, rayDir, m_DragStartEntityPos, axis, t);
+                glm::vec3 projectedPoint = m_DragStartEntityPos + axis * t;
+                float dragDist = glm::dot(projectedPoint - m_DragStartPoint, axis);
+                float scaleDelta = SnapToIncrement(dragDist, 0.01f);
+                transform.Scale[m_ActiveGizmoAxis] = std::max(0.01f, m_DragStartEntityScale[m_ActiveGizmoAxis] + scaleDelta);
+            } else {
+                float scaleDelta = SnapToIncrement((delta.x - delta.y) * 0.02f, 0.01f);
+                m_DragStartEntityScale += glm::vec3(scaleDelta);
+                transform.Scale[0] = std::max(0.01f, m_DragStartEntityScale.x);
+                transform.Scale[1] = std::max(0.01f, m_DragStartEntityScale.y);
+                transform.Scale[2] = std::max(0.01f, m_DragStartEntityScale.z);
+            }
         }
         else if (m_GizmoMode == GizmoMode::Rotate) {
             glm::vec3 axis(0.0f);
@@ -1763,6 +2410,16 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* event)
         }
     }
 
+    // Update gizmo hover feedback when moving mouse in Edit mode
+    if (!m_GizmoDragging && !(event->buttons() & (Qt::LeftButton | Qt::RightButton | Qt::MiddleButton))) {
+        glm::vec3 dummy;
+        int newHover = HitTestGizmo((int)currentPosition.x(), (int)currentPosition.y(), dummy);
+        if (newHover != m_HoveredGizmoAxis) {
+            m_HoveredGizmoAxis = newHover;
+            update();
+        }
+    }
+
     if (event->buttons() & Qt::MiddleButton) {
         m_Camera.MousePan(delta);
     }
@@ -1785,6 +2442,237 @@ void ViewportWidget::wheelEvent(QWheelEvent* event)
     m_Camera.MouseZoom(delta);
     event->accept();
     update();
+}
+
+void ViewportWidget::keyPressEvent(QKeyEvent* event)
+{
+    if (m_ViewMode == ViewMode::Game) {
+        QOpenGLWidget::keyPressEvent(event);
+        return;
+    }
+
+    if (event->key() == Qt::Key_Q) {
+        m_GizmoMode = GizmoMode::None;
+        emit GizmoModeChanged(m_GizmoMode);
+        update();
+    } else if (event->key() == Qt::Key_W) {
+        m_GizmoMode = GizmoMode::Translate;
+        emit GizmoModeChanged(m_GizmoMode);
+        update();
+    } else if (event->key() == Qt::Key_E) {
+        m_GizmoMode = GizmoMode::Rotate;
+        emit GizmoModeChanged(m_GizmoMode);
+        update();
+    } else if (event->key() == Qt::Key_R) {
+        m_GizmoMode = GizmoMode::Scale;
+        emit GizmoModeChanged(m_GizmoMode);
+        update();
+    } else {
+        QOpenGLWidget::keyPressEvent(event);
+    }
+}
+
+void ViewportWidget::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (event->mimeData()->hasUrls()) {
+        event->acceptProposedAction();
+    }
+}
+
+void ViewportWidget::dropEvent(QDropEvent* event)
+{
+    if (!m_ActiveScene || !event->mimeData()->hasUrls()) return;
+
+    QString filePath = event->mimeData()->urls().first().toLocalFile();
+    if (filePath.isEmpty()) return;
+
+    QFileInfo fi(filePath);
+    QString ext = fi.suffix().toLower();
+    QPoint dropPos = event->position().toPoint();
+
+    if (ext == "heron") {
+        emit SceneFileDropped(filePath);
+        event->acceptProposedAction();
+        return;
+    }
+
+    if (ext == "heronprefab") {
+        glm::vec3 rayOrigin, rayDir;
+        ScreenToWorldRay(dropPos.x(), dropPos.y(), rayOrigin, rayDir);
+        glm::vec3 spawnPos(0.0f);
+        float tGround = 0.0f;
+        if (RayPlaneIntersection(rayOrigin, rayDir, glm::vec3(0.0f), glm::vec3(0, 1, 0), tGround) && tGround < 150.0f) {
+            spawnPos = rayOrigin + rayDir * tGround;
+        }
+
+        Heron::SceneSerializer serializer(m_ActiveScene);
+        Heron::Entity spawned = serializer.InstantiatePrefab(filePath.toStdString(), spawnPos.x, spawnPos.y, spawnPos.z, true);
+        if (spawned) {
+            m_SelectedEntity = spawned;
+            emit EntitySpawned();
+            emit EntitySelected(spawned);
+            update();
+        }
+        event->acceptProposedAction();
+        return;
+    }
+
+    if (ext == "obj") {
+        glm::vec3 rayOrigin, rayDir;
+        ScreenToWorldRay(dropPos.x(), dropPos.y(), rayOrigin, rayDir);
+        glm::vec3 spawnPos(0.0f);
+        float tGround = 0.0f;
+        if (RayPlaneIntersection(rayOrigin, rayDir, glm::vec3(0.0f), glm::vec3(0, 1, 0), tGround) && tGround < 150.0f) {
+            spawnPos = rayOrigin + rayDir * tGround;
+        }
+
+        auto entity = m_ActiveScene->CreateEntity(fi.baseName().toStdString());
+        auto& tc = entity.GetComponent<Heron::TransformComponent>();
+        tc.Translation[0] = spawnPos.x;
+        tc.Translation[1] = spawnPos.y;
+        tc.Translation[2] = spawnPos.z;
+        auto& mc = entity.AddComponent<Heron::MeshComponent>(Heron::PrimitiveType::Custom);
+        mc.ModelPath = filePath.toStdString();
+
+        m_SelectedEntity = entity;
+        emit EntitySpawned();
+        emit EntitySelected(entity);
+        update();
+        event->acceptProposedAction();
+        return;
+    }
+
+    Heron::Entity target = PickEntityAt(dropPos.x(), dropPos.y());
+    if (!target) target = m_SelectedEntity;
+
+    if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "bmp" || ext == "tga") {
+        if (target) {
+            if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::OpenGL) makeCurrent();
+            if (target.HasComponent<Heron::TerrainComponent>()) {
+                auto& tc = target.GetComponent<Heron::TerrainComponent>();
+                tc.TexturePath = filePath.toStdString();
+                tc.LayerTexturePaths[0] = tc.TexturePath;
+                tc.LayerTextures[0] = Heron::Texture2D::Create(tc.TexturePath);
+            } else if (target.HasComponent<Heron::MeshComponent>()) {
+                auto& mc = target.GetComponent<Heron::MeshComponent>();
+                mc.TexturePath = filePath.toStdString();
+                mc.Texture = Heron::Texture2D::Create(mc.TexturePath);
+            }
+            m_SelectedEntity = target;
+            emit EntitySelected(target);
+            update();
+        }
+        event->acceptProposedAction();
+        return;
+    }
+
+    if (ext == "lua") {
+        if (target) {
+            auto& lsc = target.HasComponent<Heron::LuaScriptComponent>()
+                ? target.GetComponent<Heron::LuaScriptComponent>()
+                : target.AddComponent<Heron::LuaScriptComponent>();
+            lsc.ScriptPath = filePath.toStdString();
+            lsc.Enabled = true;
+            m_SelectedEntity = target;
+            emit EntitySelected(target);
+        }
+        event->acceptProposedAction();
+        return;
+    }
+
+    if (ext == "mp3" || ext == "wav" || ext == "ogg" || ext == "flac" || ext == "opus" || ext == "aiff") {
+        if (target) {
+            auto& ac = target.HasComponent<Heron::AudioComponent>()
+                ? target.GetComponent<Heron::AudioComponent>()
+                : target.AddComponent<Heron::AudioComponent>();
+            ac.AudioPaths.push_back(filePath.toStdString());
+            m_SelectedEntity = target;
+            emit EntitySelected(target);
+        }
+        event->acceptProposedAction();
+    }
+}
+
+bool ViewportWidget::RayAABBIntersection(const glm::vec3& origin, const glm::vec3& dir,
+                                         const glm::vec3& boxMin, const glm::vec3& boxMax, float& outT)
+{
+    float tmin = 0.0f;
+    float tmax = 1e9f;
+    for (int i = 0; i < 3; ++i) {
+        if (std::abs(dir[i]) < 1e-6f) {
+            if (origin[i] < boxMin[i] || origin[i] > boxMax[i]) return false;
+        } else {
+            float invD = 1.0f / dir[i];
+            float t1 = (boxMin[i] - origin[i]) * invD;
+            float t2 = (boxMax[i] - origin[i]) * invD;
+            if (t1 > t2) std::swap(t1, t2);
+            tmin = std::max(tmin, t1);
+            tmax = std::min(tmax, t2);
+            if (tmin > tmax) return false;
+        }
+    }
+    outT = tmin;
+    return true;
+}
+
+Heron::Entity ViewportWidget::PickEntityAt(int mouseX, int mouseY)
+{
+    if (!m_ActiveScene) return {};
+
+    glm::vec3 rayOrigin, rayDir;
+    ScreenToWorldRay(mouseX, mouseY, rayOrigin, rayDir);
+
+    Heron::Entity bestEntity;
+    float bestDist = 1e9f;
+
+    auto& reg = m_ActiveScene->GetRegistry();
+    auto meshView = reg.view<Heron::TransformComponent, Heron::MeshComponent>();
+    for (auto e : meshView) {
+        Heron::Entity ent{ e, m_ActiveScene.get() };
+        auto& mc = meshView.get<Heron::MeshComponent>(e);
+        glm::mat4 world = ent.GetWorldTransform();
+        float det = glm::determinant(world);
+        if (std::abs(det) < 1e-8f) continue;
+
+        glm::mat4 invWorld = glm::inverse(world);
+        glm::vec3 localOrigin = glm::vec3(invWorld * glm::vec4(rayOrigin, 1.0f));
+        glm::vec3 localDir = glm::vec3(invWorld * glm::vec4(rayDir, 0.0f));
+
+        glm::vec3 bMin(-0.5f, -0.5f, -0.5f);
+        glm::vec3 bMax( 0.5f,  0.5f,  0.5f);
+        if (mc.Type == Heron::PrimitiveType::Plane) {
+            bMin = glm::vec3(-5.0f, -0.1f, -5.0f);
+            bMax = glm::vec3( 5.0f,  0.1f,  5.0f);
+        }
+
+        float tLocal = 0.0f;
+        if (RayAABBIntersection(localOrigin, localDir, bMin, bMax, tLocal)) {
+            glm::vec3 worldHit = glm::vec3(world * glm::vec4(localOrigin + localDir * tLocal, 1.0f));
+            float worldDist = glm::length(worldHit - rayOrigin);
+            if (worldDist < bestDist) {
+                bestDist = worldDist;
+                bestEntity = ent;
+            }
+        }
+    }
+
+    auto terrainView = reg.view<Heron::TransformComponent, Heron::TerrainComponent>();
+    for (auto e : terrainView) {
+        auto& tc = terrainView.get<Heron::TransformComponent>(e);
+        auto& terrain = terrainView.get<Heron::TerrainComponent>(e);
+        glm::vec3 hitLocal;
+        if (Heron::TerrainGenerator::Raycast(terrain, tc, rayOrigin, rayDir, hitLocal)) {
+            Heron::Entity ent{ e, m_ActiveScene.get() };
+            glm::vec3 worldHit = glm::vec3(ent.GetWorldTransform() * glm::vec4(hitLocal, 1.0f));
+            float worldDist = glm::length(worldHit - rayOrigin);
+            if (worldDist < bestDist) {
+                bestDist = worldDist;
+                bestEntity = ent;
+            }
+        }
+    }
+
+    return bestEntity;
 }
 
 // ============================================================
@@ -1857,6 +2745,70 @@ float ViewportWidget::SnapToIncrement(float value, float increment)
     return std::round(value / increment) * increment;
 }
 
+float ViewportWidget::GetGizmoScale(const glm::vec3& objPos) const
+{
+    float dist = glm::length(m_Camera.GetPosition() - objPos);
+    return std::clamp(dist * 0.16f, 0.8f, 30.0f);
+}
+
+int ViewportWidget::HitTestGizmo(int mouseX, int mouseY, glm::vec3& outStartPoint)
+{
+    if (m_GizmoMode == GizmoMode::None || !m_SelectedEntity || !m_SelectedEntity.HasComponent<Heron::TransformComponent>())
+        return -1;
+
+    auto& transform = m_SelectedEntity.GetComponent<Heron::TransformComponent>();
+    glm::vec3 objPos(transform.Translation[0], transform.Translation[1], transform.Translation[2]);
+
+    glm::vec3 rayOrigin, rayDir;
+    ScreenToWorldRay(mouseX, mouseY, rayOrigin, rayDir);
+
+    float s = GetGizmoScale(objPos);
+    float bestDist = 1e9f;
+    int hitAxis = -1;
+
+    if (m_GizmoMode == GizmoMode::Translate || m_GizmoMode == GizmoMode::Scale) {
+        if (m_GizmoMode == GizmoMode::Scale) {
+            float centerHalf = s * 0.14f;
+            float tCenter = 0.0f;
+            if (RayAABBIntersection(rayOrigin, rayDir, objPos - glm::vec3(centerHalf), objPos + glm::vec3(centerHalf), tCenter)) {
+                outStartPoint = rayOrigin + rayDir * tCenter;
+                return 3;
+            }
+        }
+
+        const float hitThresh = s * 0.14f;
+        const float maxLen = s * 1.25f;
+        glm::vec3 axes[3] = { glm::vec3(1,0,0), glm::vec3(0,1,0), glm::vec3(0,0,1) };
+        for (int i = 0; i < 3; ++i) {
+            float tAxis = 0.0f;
+            float d = RayLineDistance(rayOrigin, rayDir, objPos, axes[i], tAxis);
+            if (d < hitThresh && tAxis > s * 0.08f && tAxis < maxLen && d < bestDist) {
+                bestDist = d;
+                hitAxis = i;
+                outStartPoint = objPos + axes[i] * tAxis;
+            }
+        }
+    } else if (m_GizmoMode == GizmoMode::Rotate) {
+        const float radius = s * 0.85f;
+        const float ringThresh = s * 0.16f;
+        glm::vec3 normals[3] = { glm::vec3(1,0,0), glm::vec3(0,1,0), glm::vec3(0,0,1) };
+        for (int i = 0; i < 3; ++i) {
+            float tPlane = 0.0f;
+            if (RayPlaneIntersection(rayOrigin, rayDir, objPos, normals[i], tPlane)) {
+                glm::vec3 hitPt = rayOrigin + rayDir * tPlane;
+                float distToRing = std::abs(glm::length(hitPt - objPos) - radius);
+                if (distToRing < ringThresh && distToRing < bestDist) {
+                    bestDist = distToRing;
+                    hitAxis = i;
+                    outStartPoint = hitPt;
+                }
+            }
+        }
+    }
+
+    return hitAxis;
+}
+
 void ViewportWidget::DrawGizmo()
 {
     if (m_GizmoMode == GizmoMode::None || !m_SelectedEntity) return;
@@ -1868,7 +2820,8 @@ void ViewportWidget::DrawGizmo()
 
     if (!isVulkan) {
         glDisable(GL_DEPTH_TEST);
-        glLineWidth(2.0f);
+        glDisable(GL_CULL_FACE);
+        glLineWidth(3.0f);
     }
 
     if (isVulkan && m_VulkanSwapchain) {
@@ -1882,69 +2835,202 @@ void ViewportWidget::DrawGizmo()
         m_GizmoShader->SetMat4("u_ViewProjection", m_Camera.GetViewProjection());
     }
 
-    float handleSize = 1.5f;
+    const float s = GetGizmoScale(objPos);
+    const int highlightAxis = (m_ActiveGizmoAxis != -1) ? m_ActiveGizmoAxis : m_HoveredGizmoAxis;
+
+    auto axisColor = [&](int axis) -> glm::vec4 {
+        if (highlightAxis == axis) return glm::vec4(0.98f, 0.80f, 0.08f, 1.0f); // Highlight yellow
+        if (axis == 0) return glm::vec4(0.94f, 0.27f, 0.27f, 1.0f); // X Red
+        if (axis == 1) return glm::vec4(0.13f, 0.77f, 0.37f, 1.0f); // Y Green
+        if (axis == 2) return glm::vec4(0.23f, 0.51f, 0.96f, 1.0f); // Z Blue
+        return glm::vec4(0.95f, 0.95f, 0.95f, 1.0f); // Center White
+    };
 
     if (m_GizmoMode == GizmoMode::Translate) {
+        const float shaftLen = s * 0.92f;
+        const float coneLen  = s * 0.28f;
+
+        // Shaft lines
         m_GizmoLineVAO->Bind();
+        glm::mat4 rotX(1.0f);
+        glm::mat4 rotY = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0,0,1));
+        glm::mat4 rotZ = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0,1,0));
+        glm::mat4 rots[3] = { rotX, rotY, rotZ };
+        glm::vec3 dirs[3] = { glm::vec3(1,0,0), glm::vec3(0,1,0), glm::vec3(0,0,1) };
 
-        // X Axis (Red)
-        glm::mat4 modelX = glm::translate(glm::mat4(1.0f), objPos) * glm::scale(glm::mat4(1.0f), glm::vec3(handleSize));
-        m_GizmoShader->SetMat4("u_Model", modelX);
-        m_GizmoShader->SetFloat4("u_Color", (m_ActiveGizmoAxis == 0) ? glm::vec4(1,1,0,1) : glm::vec4(1,0,0,1));
-        Heron::RenderCommand::DrawLines(m_GizmoLineVAO);
+        for (int i = 0; i < 3; ++i) {
+            glm::mat4 model = glm::translate(glm::mat4(1.0f), objPos) * rots[i] * glm::scale(glm::mat4(1.0f), glm::vec3(shaftLen));
+            m_GizmoShader->SetMat4("u_Model", model);
+            m_GizmoShader->SetFloat4("u_Color", axisColor(i));
+            Heron::RenderCommand::DrawLines(m_GizmoLineVAO);
+        }
 
-        // Y Axis (Green)
-        glm::mat4 modelY = glm::translate(glm::mat4(1.0f), objPos) * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0,0,1)) * glm::scale(glm::mat4(1.0f), glm::vec3(handleSize));
-        m_GizmoShader->SetMat4("u_Model", modelY);
-        m_GizmoShader->SetFloat4("u_Color", (m_ActiveGizmoAxis == 1) ? glm::vec4(1,1,0,1) : glm::vec4(0,1,0,1));
-        Heron::RenderCommand::DrawLines(m_GizmoLineVAO);
-
-        // Z Axis (Blue)
-        glm::mat4 modelZ = glm::translate(glm::mat4(1.0f), objPos) * glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0,1,0)) * glm::scale(glm::mat4(1.0f), glm::vec3(handleSize));
-        m_GizmoShader->SetMat4("u_Model", modelZ);
-        m_GizmoShader->SetFloat4("u_Color", (m_ActiveGizmoAxis == 2) ? glm::vec4(1,1,0,1) : glm::vec4(0,0,1,1));
-        Heron::RenderCommand::DrawLines(m_GizmoLineVAO);
+        // Solid 3D cone arrowheads (OpenGL)
+        if (!isVulkan && m_GizmoConeVAO) {
+            m_GizmoConeVAO->Bind();
+            for (int i = 0; i < 3; ++i) {
+                glm::mat4 model = glm::translate(glm::mat4(1.0f), objPos + dirs[i] * shaftLen)
+                                * rots[i]
+                                * glm::scale(glm::mat4(1.0f), glm::vec3(coneLen));
+                m_GizmoShader->SetMat4("u_Model", model);
+                m_GizmoShader->SetFloat4("u_Color", axisColor(i));
+                Heron::RenderCommand::DrawIndexed(m_GizmoConeVAO);
+            }
+        }
     }
     else if (m_GizmoMode == GizmoMode::Scale) {
+        const float shaftLen = s * 0.92f;
+        const float tipSize  = s * 0.16f;
+        const float centerSize = s * 0.22f;
+
+        glm::mat4 rotX(1.0f);
+        glm::mat4 rotY = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0,0,1));
+        glm::mat4 rotZ = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0,1,0));
+        glm::mat4 rots[3] = { rotX, rotY, rotZ };
+        glm::vec3 dirs[3] = { glm::vec3(1,0,0), glm::vec3(0,1,0), glm::vec3(0,0,1) };
+
+        // Shaft lines
         m_GizmoLineVAO->Bind();
-        // Diagonal line (Yellow/White)
-        // We draw a line from origin to (1,1,1) by rotating appropriately, or just scale/rotate the line.
-        // The line VAO is (0,0,0) to (1,0,0). We need it to point to (1,1,1).
-        // (1,1,1) is rotated 45 deg around Z, then rotated around Y.
-        glm::vec3 scaleDir = glm::normalize(glm::vec3(1,1,1));
-        glm::vec3 crossAxis = glm::normalize(glm::cross(glm::vec3(1,0,0), scaleDir));
-        float angle = acos(glm::dot(glm::vec3(1,0,0), scaleDir));
-        glm::mat4 modelScale = glm::translate(glm::mat4(1.0f), objPos) * glm::rotate(glm::mat4(1.0f), angle, crossAxis) * glm::scale(glm::mat4(1.0f), glm::vec3(handleSize*1.5f));
-        
-        m_GizmoShader->SetMat4("u_Model", modelScale);
-        m_GizmoShader->SetFloat4("u_Color", (m_ActiveGizmoAxis == 3) ? glm::vec4(1,1,0,1) : glm::vec4(1,1,1,1));
-        Heron::RenderCommand::DrawLines(m_GizmoLineVAO);
+        for (int i = 0; i < 3; ++i) {
+            glm::mat4 model = glm::translate(glm::mat4(1.0f), objPos) * rots[i] * glm::scale(glm::mat4(1.0f), glm::vec3(shaftLen));
+            m_GizmoShader->SetMat4("u_Model", model);
+            m_GizmoShader->SetFloat4("u_Color", axisColor(i));
+            Heron::RenderCommand::DrawLines(m_GizmoLineVAO);
+        }
+
+        // Axis end cubes + Center uniform scale cube (OpenGL)
+        if (!isVulkan && m_GizmoCubeVAO) {
+            m_GizmoCubeVAO->Bind();
+            for (int i = 0; i < 3; ++i) {
+                glm::mat4 model = glm::translate(glm::mat4(1.0f), objPos + dirs[i] * shaftLen)
+                                * glm::scale(glm::mat4(1.0f), glm::vec3(tipSize));
+                m_GizmoShader->SetMat4("u_Model", model);
+                m_GizmoShader->SetFloat4("u_Color", axisColor(i));
+                Heron::RenderCommand::DrawIndexed(m_GizmoCubeVAO);
+            }
+
+            // Center uniform cube
+            glm::mat4 centerModel = glm::translate(glm::mat4(1.0f), objPos) * glm::scale(glm::mat4(1.0f), glm::vec3(centerSize));
+            m_GizmoShader->SetMat4("u_Model", centerModel);
+            m_GizmoShader->SetFloat4("u_Color", axisColor(3));
+            Heron::RenderCommand::DrawIndexed(m_GizmoCubeVAO);
+        }
     }
     else if (m_GizmoMode == GizmoMode::Rotate) {
         m_GizmoCircleVAO->Bind();
-        float radius = 1.2f;
+        const float radius = s * 0.85f;
 
         // X Ring (Red)
         glm::mat4 modelX = glm::translate(glm::mat4(1.0f), objPos) * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0,1,0)) * glm::scale(glm::mat4(1.0f), glm::vec3(radius));
         m_GizmoShader->SetMat4("u_Model", modelX);
-        m_GizmoShader->SetFloat4("u_Color", (m_ActiveGizmoAxis == 0) ? glm::vec4(1,1,0,1) : glm::vec4(1,0,0,1));
+        m_GizmoShader->SetFloat4("u_Color", axisColor(0));
         Heron::RenderCommand::DrawLines(m_GizmoCircleVAO);
 
         // Y Ring (Green)
         glm::mat4 modelY = glm::translate(glm::mat4(1.0f), objPos) * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1,0,0)) * glm::scale(glm::mat4(1.0f), glm::vec3(radius));
         m_GizmoShader->SetMat4("u_Model", modelY);
-        m_GizmoShader->SetFloat4("u_Color", (m_ActiveGizmoAxis == 1) ? glm::vec4(1,1,0,1) : glm::vec4(0,1,0,1));
+        m_GizmoShader->SetFloat4("u_Color", axisColor(1));
         Heron::RenderCommand::DrawLines(m_GizmoCircleVAO);
 
         // Z Ring (Blue)
         glm::mat4 modelZ = glm::translate(glm::mat4(1.0f), objPos) * glm::scale(glm::mat4(1.0f), glm::vec3(radius));
         m_GizmoShader->SetMat4("u_Model", modelZ);
-        m_GizmoShader->SetFloat4("u_Color", (m_ActiveGizmoAxis == 2) ? glm::vec4(1,1,0,1) : glm::vec4(0,0,1,1));
+        m_GizmoShader->SetFloat4("u_Color", axisColor(2));
         Heron::RenderCommand::DrawLines(m_GizmoCircleVAO);
     }
 
     if (!isVulkan) {
+        glEnable(GL_CULL_FACE);
         glEnable(GL_DEPTH_TEST);
         glLineWidth(1.0f);
     }
+}
+
+void ViewportWidget::DrawColliderWireframe()
+{
+    if (!m_GizmoShader || !m_SelectedEntity) return;
+    if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) return;
+
+    const bool hasBox = m_SelectedEntity.HasComponent<Heron::BoxCollider3DComponent>();
+    const bool hasSphere = m_SelectedEntity.HasComponent<Heron::SphereCollider3DComponent>();
+    const bool hasCapsule = m_SelectedEntity.HasComponent<Heron::CapsuleCollider3DComponent>();
+    if (!hasBox && !hasSphere && !hasCapsule) return;
+
+    auto& tr = m_SelectedEntity.GetComponent<Heron::TransformComponent>();
+    glm::mat4 world = m_SelectedEntity.GetWorldTransform();
+
+    glm::vec3 pos = glm::vec3(world[3]);
+    glm::mat4 rot = glm::rotate(glm::mat4(1.0f), tr.Rotation[2], glm::vec3(0,0,1))
+                  * glm::rotate(glm::mat4(1.0f), tr.Rotation[1], glm::vec3(0,1,0))
+                  * glm::rotate(glm::mat4(1.0f), tr.Rotation[0], glm::vec3(1,0,0));
+    glm::mat4 baseXform = glm::translate(glm::mat4(1.0f), pos) * rot;
+
+    glDisable(GL_CULL_FACE);
+    glLineWidth(2.0f);
+    m_GizmoShader->Bind();
+    m_GizmoShader->SetMat4("u_ViewProjection", m_Camera.GetViewProjection());
+
+    auto colliderColor = [](bool isTrigger) {
+        return isTrigger ? glm::vec4(0.20f, 0.85f, 0.98f, 1.0f) : glm::vec4(0.25f, 0.95f, 0.45f, 1.0f);
+    };
+
+    if (hasBox && m_ColliderBoxVAO) {
+        auto& bc = m_SelectedEntity.GetComponent<Heron::BoxCollider3DComponent>();
+        glm::vec3 hs(
+            std::max(0.001f, std::abs(bc.HalfSize[0] * tr.Scale[0])),
+            std::max(0.001f, std::abs(bc.HalfSize[1] * tr.Scale[1])),
+            std::max(0.001f, std::abs(bc.HalfSize[2] * tr.Scale[2]))
+        );
+        m_ColliderBoxVAO->Bind();
+        m_GizmoShader->SetMat4("u_Model", baseXform * glm::scale(glm::mat4(1.0f), hs));
+        m_GizmoShader->SetFloat4("u_Color", colliderColor(bc.IsTrigger));
+        Heron::RenderCommand::DrawLines(m_ColliderBoxVAO);
+    }
+
+    if (hasSphere && m_GizmoCircleVAO) {
+        auto& sc = m_SelectedEntity.GetComponent<Heron::SphereCollider3DComponent>();
+        float maxScale = std::max({ std::abs(tr.Scale[0]), std::abs(tr.Scale[1]), std::abs(tr.Scale[2]) });
+        float r = std::max(0.001f, sc.Radius * maxScale);
+        m_GizmoCircleVAO->Bind();
+        m_GizmoShader->SetFloat4("u_Color", colliderColor(sc.IsTrigger));
+        glm::mat4 sMat = glm::scale(glm::mat4(1.0f), glm::vec3(r));
+        m_GizmoShader->SetMat4("u_Model", baseXform * sMat);
+        Heron::RenderCommand::DrawLines(m_GizmoCircleVAO);
+        m_GizmoShader->SetMat4("u_Model", baseXform * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0,1,0)) * sMat);
+        Heron::RenderCommand::DrawLines(m_GizmoCircleVAO);
+        m_GizmoShader->SetMat4("u_Model", baseXform * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1,0,0)) * sMat);
+        Heron::RenderCommand::DrawLines(m_GizmoCircleVAO);
+    }
+
+    if (hasCapsule && m_GizmoCircleVAO && m_GizmoLineVAO) {
+        auto& cc = m_SelectedEntity.GetComponent<Heron::CapsuleCollider3DComponent>();
+        float radialScale = std::max(std::abs(tr.Scale[0]), std::abs(tr.Scale[2]));
+        float r = std::max(0.001f, cc.Radius * radialScale);
+        float halfH = std::max(0.001f, (cc.Height * 0.5f) * std::abs(tr.Scale[1]) - r);
+        m_GizmoShader->SetFloat4("u_Color", colliderColor(cc.IsTrigger));
+
+        m_GizmoCircleVAO->Bind();
+        for (float yOff : { -halfH, halfH }) {
+            glm::mat4 ringBase = baseXform * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, yOff, 0.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(r));
+            m_GizmoShader->SetMat4("u_Model", ringBase * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1,0,0)));
+            Heron::RenderCommand::DrawLines(m_GizmoCircleVAO);
+            m_GizmoShader->SetMat4("u_Model", ringBase);
+            Heron::RenderCommand::DrawLines(m_GizmoCircleVAO);
+            m_GizmoShader->SetMat4("u_Model", ringBase * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0,1,0)));
+            Heron::RenderCommand::DrawLines(m_GizmoCircleVAO);
+        }
+
+        m_GizmoLineVAO->Bind();
+        glm::vec3 offsets[4] = { {r, -halfH, 0}, {-r, -halfH, 0}, {0, -halfH, r}, {0, -halfH, -r} };
+        for (const auto& off : offsets) {
+            glm::mat4 lMat = baseXform * glm::translate(glm::mat4(1.0f), off)
+                           * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0,0,1))
+                           * glm::scale(glm::mat4(1.0f), glm::vec3(halfH * 2.0f, 1.0f, 1.0f));
+            m_GizmoShader->SetMat4("u_Model", lMat);
+            Heron::RenderCommand::DrawLines(m_GizmoLineVAO);
+        }
+    }
+
+    glEnable(GL_CULL_FACE);
+    glLineWidth(1.0f);
 }

@@ -28,6 +28,7 @@ private slots:
 
 public slots:
     void UpdateHierarchy();
+    void SelectEntity(Heron::Entity entity);
 
 private:
     QTreeWidget* m_TreeWidget;

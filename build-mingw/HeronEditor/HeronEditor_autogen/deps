@@ -38,6 +38,7 @@ HeronEditor_autogen/timestamp: \
 	D:/Heron-Engine/Heron/src/Heron/Scene/Scene.h \
 	D:/Heron-Engine/Heron/src/Heron/Scripting/ScriptRegistry.h \
 	D:/Heron-Engine/Heron/src/Heron/Scripting/ScriptableEntity.h \
+	D:/Heron-Engine/Heron/src/Heron/UI/UISystem.h \
 	D:/Heron-Engine/Heron/src/hrnpch.h \
 	D:/Heron-Engine/Heron/vendor/box3d/include/box3d/base.h \
 	D:/Heron-Engine/Heron/vendor/box3d/include/box3d/box3d.h \
@@ -163,8 +164,11 @@ HeronEditor_autogen/timestamp: \
 	D:/Heron-Engine/Heron/vendor/spdlog/include/spdlog/tweakme.h \
 	D:/Heron-Engine/Heron/vendor/spdlog/include/spdlog/version.h \
 	D:/Heron-Engine/HeronEditor/CMakeLists.txt \
+	D:/Heron-Engine/HeronEditor/src/ContentBrowserPanel.cpp \
+	D:/Heron-Engine/HeronEditor/src/ContentBrowserPanel.h \
 	D:/Heron-Engine/HeronEditor/src/EditorStyle.cpp \
 	D:/Heron-Engine/HeronEditor/src/EditorStyle.h \
+	D:/Heron-Engine/HeronEditor/src/EditorUndo.h \
 	D:/Heron-Engine/HeronEditor/src/EditorWindow.cpp \
 	D:/Heron-Engine/HeronEditor/src/EditorWindow.h \
 	D:/Heron-Engine/HeronEditor/src/HeronBridgeServer.cpp \
@@ -183,6 +187,7 @@ HeronEditor_autogen/timestamp: \
 	D:/qt/6.12.1/mingw_64/include/QtCore/QHash \
 	D:/qt/6.12.1/mingw_64/include/QtCore/QJsonObject \
 	D:/qt/6.12.1/mingw_64/include/QtCore/QObject \
+	D:/qt/6.12.1/mingw_64/include/QtCore/QString \
 	D:/qt/6.12.1/mingw_64/include/QtCore/QTimer \
 	D:/qt/6.12.1/mingw_64/include/QtCore/q17memory.h \
 	D:/qt/6.12.1/mingw_64/include/QtCore/q20bit.h \
@@ -393,6 +398,7 @@ HeronEditor_autogen/timestamp: \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/QLabel \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/QLayout \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/QLineEdit \
+	D:/qt/6.12.1/mingw_64/include/QtWidgets/QListWidget \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/QMainWindow \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/QPushButton \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/QSlider \
@@ -422,6 +428,8 @@ HeronEditor_autogen/timestamp: \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/qlayout.h \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/qlayoutitem.h \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/qlineedit.h \
+	D:/qt/6.12.1/mingw_64/include/QtWidgets/qlistview.h \
+	D:/qt/6.12.1/mingw_64/include/QtWidgets/qlistwidget.h \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/qmainwindow.h \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/qpushbutton.h \
 	D:/qt/6.12.1/mingw_64/include/QtWidgets/qrubberband.h \

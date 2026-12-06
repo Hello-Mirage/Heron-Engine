@@ -12,34 +12,36 @@
 
 namespace Heron {
 
-    Ref<VertexArray> TerrainGenerator::GenerateTerrain(TerrainComponent& terrain) {
-        
-        // Initialize RuntimeHeightData if it's empty
-        if (terrain.RuntimeHeightData.empty()) {
-            int width = 0, height = 0, channels = 1;
-            unsigned char* data = nullptr;
+    void TerrainGenerator::EnsureHeightData(TerrainComponent& terrain) {
+        if (!terrain.RuntimeHeightData.empty()) return;
 
-            if (!terrain.HeightmapPath.empty()) {
-                stbi_set_flip_vertically_on_load(1);
-                data = stbi_load(terrain.HeightmapPath.c_str(), &width, &height, &channels, 1);
-            }
-            
-            if (!data || width == 0 || height == 0) {
-                width = terrain.Resolution + 1;
-                height = terrain.Resolution + 1;
-            }
+        int width = 0, height = 0, channels = 1;
+        unsigned char* data = nullptr;
 
-            terrain.HeightmapWidth = width;
-            terrain.HeightmapHeight = height;
-            terrain.RuntimeHeightData.assign(width * height, 0.0f);
-
-            if (data) {
-                for(int i=0; i < width * height; i++) {
-                    terrain.RuntimeHeightData[i] = (data[i] / 255.0f) * terrain.HeightScale;
-                }
-                stbi_image_free(data);
-            }
+        if (!terrain.HeightmapPath.empty()) {
+            stbi_set_flip_vertically_on_load(1);
+            data = stbi_load(terrain.HeightmapPath.c_str(), &width, &height, &channels, 1);
         }
+
+        if (!data || width == 0 || height == 0) {
+            width = terrain.Resolution + 1;
+            height = terrain.Resolution + 1;
+        }
+
+        terrain.HeightmapWidth = width;
+        terrain.HeightmapHeight = height;
+        terrain.RuntimeHeightData.assign(width * height, 0.0f);
+
+        if (data) {
+            for (int i = 0; i < width * height; i++) {
+                terrain.RuntimeHeightData[i] = (data[i] / 255.0f) * terrain.HeightScale;
+            }
+            stbi_image_free(data);
+        }
+    }
+
+    Ref<VertexArray> TerrainGenerator::GenerateTerrain(TerrainComponent& terrain) {
+        EnsureHeightData(terrain);
         
         int resolution = terrain.Resolution;
         float size = terrain.Size;

@@ -23,9 +23,21 @@ namespace Heron {
 		virtual void OnCreate() {}
 		virtual void OnUpdate(float dt) {}
 		virtual void OnDestroy() {}
+		virtual void OnCollisionEnter(Entity other) {}
+		virtual void OnCollisionExit(Entity other) {}
+		virtual void OnTriggerEnter(Entity other) {}
+		virtual void OnTriggerExit(Entity other) {}
+
+		RaycastHit Raycast(float ox, float oy, float oz, float dx, float dy, float dz, float maxDistance = 100.0f) {
+			return m_Entity.m_Scene->Raycast(ox, oy, oz, dx, dy, dz, maxDistance);
+		}
 
 		Entity Instantiate(const std::string& name = "Entity") {
 			return m_Entity.m_Scene->CreateEntity(name);
+		}
+
+		Entity InstantiatePrefab(const std::string& filepath, float x = 0.0f, float y = 0.0f, float z = 0.0f, bool overridePosition = false) {
+			return m_Entity.m_Scene->InstantiatePrefab(filepath, x, y, z, overridePosition);
 		}
 
 		void Destroy(Entity entity) {

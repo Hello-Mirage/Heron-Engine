@@ -133,9 +133,58 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     m_SizeX = new QLineEdit(); m_SizeX->setValidator(validator);
     m_SizeY = new QLineEdit(); m_SizeY->setValidator(validator);
     m_SizeZ = new QLineEdit(); m_SizeZ->setValidator(validator);
+    m_BoxIsTriggerCB = new QCheckBox();
+    m_BoxFriction = new QLineEdit(); m_BoxFriction->setValidator(validator);
+    m_BoxRestitution = new QLineEdit(); m_BoxRestitution->setValidator(validator);
     connectTransform(m_SizeX); connectTransform(m_SizeY); connectTransform(m_SizeZ);
+    connect(m_BoxIsTriggerCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnTransformChanged);
+    connectTransform(m_BoxFriction); connectTransform(m_BoxRestitution);
     bcLayout->addRow("Size", CreateVec3Row(m_SizeX, m_SizeY, m_SizeZ, m_BoxColliderGroup));
+    bcLayout->addRow("Is Trigger", m_BoxIsTriggerCB);
+    bcLayout->addRow("Friction", m_BoxFriction);
+    bcLayout->addRow("Restitution", m_BoxRestitution);
     m_MainLayout->addWidget(m_BoxColliderGroup);
+
+    // --- Sphere Collider Group ---
+    m_SphereColliderGroup = new QGroupBox("Sphere Collider 3D");
+    QFormLayout* scLayout = new QFormLayout(m_SphereColliderGroup);
+    scLayout->setContentsMargins(8, 10, 8, 8);
+    scLayout->setSpacing(6);
+    m_SphereRadius = new QLineEdit(); m_SphereRadius->setValidator(validator);
+    m_SphereIsTriggerCB = new QCheckBox();
+    m_SphereFriction = new QLineEdit(); m_SphereFriction->setValidator(validator);
+    m_SphereRestitution = new QLineEdit(); m_SphereRestitution->setValidator(validator);
+    connect(m_SphereRadius, &QLineEdit::textEdited, this, &PropertiesPanel::OnSphereColliderChanged);
+    connect(m_SphereIsTriggerCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnSphereColliderChanged);
+    connect(m_SphereFriction, &QLineEdit::textEdited, this, &PropertiesPanel::OnSphereColliderChanged);
+    connect(m_SphereRestitution, &QLineEdit::textEdited, this, &PropertiesPanel::OnSphereColliderChanged);
+    scLayout->addRow("Radius", m_SphereRadius);
+    scLayout->addRow("Is Trigger", m_SphereIsTriggerCB);
+    scLayout->addRow("Friction", m_SphereFriction);
+    scLayout->addRow("Restitution", m_SphereRestitution);
+    m_MainLayout->addWidget(m_SphereColliderGroup);
+
+    // --- Capsule Collider Group ---
+    m_CapsuleColliderGroup = new QGroupBox("Capsule Collider 3D");
+    QFormLayout* ccLayout = new QFormLayout(m_CapsuleColliderGroup);
+    ccLayout->setContentsMargins(8, 10, 8, 8);
+    ccLayout->setSpacing(6);
+    m_CapsuleRadius = new QLineEdit(); m_CapsuleRadius->setValidator(validator);
+    m_CapsuleHeight = new QLineEdit(); m_CapsuleHeight->setValidator(validator);
+    m_CapsuleIsTriggerCB = new QCheckBox();
+    m_CapsuleFriction = new QLineEdit(); m_CapsuleFriction->setValidator(validator);
+    m_CapsuleRestitution = new QLineEdit(); m_CapsuleRestitution->setValidator(validator);
+    connect(m_CapsuleRadius, &QLineEdit::textEdited, this, &PropertiesPanel::OnCapsuleColliderChanged);
+    connect(m_CapsuleHeight, &QLineEdit::textEdited, this, &PropertiesPanel::OnCapsuleColliderChanged);
+    connect(m_CapsuleIsTriggerCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnCapsuleColliderChanged);
+    connect(m_CapsuleFriction, &QLineEdit::textEdited, this, &PropertiesPanel::OnCapsuleColliderChanged);
+    connect(m_CapsuleRestitution, &QLineEdit::textEdited, this, &PropertiesPanel::OnCapsuleColliderChanged);
+    ccLayout->addRow("Radius", m_CapsuleRadius);
+    ccLayout->addRow("Height", m_CapsuleHeight);
+    ccLayout->addRow("Is Trigger", m_CapsuleIsTriggerCB);
+    ccLayout->addRow("Friction", m_CapsuleFriction);
+    ccLayout->addRow("Restitution", m_CapsuleRestitution);
+    m_MainLayout->addWidget(m_CapsuleColliderGroup);
 
     // --- Script Group ---
     m_ScriptGroup = new QGroupBox("Script");
@@ -199,15 +248,52 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     QFormLayout* lightLayout = new QFormLayout(m_LightGroup);
     lightLayout->setContentsMargins(8, 10, 8, 8);
     lightLayout->setSpacing(6);
+    m_LightTypeCombo = new QComboBox();
+    m_LightTypeCombo->addItems({ "Directional", "Point" });
     m_LightColorBtn = new QPushButton("Pick Color");
     m_LightIntensity = new QLineEdit(); m_LightIntensity->setValidator(validator);
-    
+    m_LightRange = new QLineEdit(); m_LightRange->setValidator(validator);
+    m_LightCastShadowsCB = new QCheckBox("Cast Shadows");
+
+    connect(m_LightTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &PropertiesPanel::OnLightIntensityChanged);
     connect(m_LightColorBtn, &QPushButton::clicked, this, &PropertiesPanel::OnLightColorClicked);
     connect(m_LightIntensity, &QLineEdit::textEdited, this, &PropertiesPanel::OnLightIntensityChanged);
-    
+    connect(m_LightRange, &QLineEdit::textEdited, this, &PropertiesPanel::OnLightIntensityChanged);
+    connect(m_LightCastShadowsCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnLightIntensityChanged);
+
+    lightLayout->addRow("Type", m_LightTypeCombo);
     lightLayout->addRow("Color", m_LightColorBtn);
     lightLayout->addRow("Intensity", m_LightIntensity);
+    lightLayout->addRow("Range", m_LightRange);
+    lightLayout->addRow("Shadows", m_LightCastShadowsCB);
     m_MainLayout->addWidget(m_LightGroup);
+
+    // --- Environment Group ---
+    m_EnvironmentGroup = new QGroupBox("Environment & Fog");
+    QFormLayout* envLayout = new QFormLayout(m_EnvironmentGroup);
+    envLayout->setContentsMargins(8, 10, 8, 8);
+    envLayout->setSpacing(6);
+    m_EnvAmbientColorBtn = new QPushButton();
+    m_EnvAmbientIntensity = new QLineEdit(); m_EnvAmbientIntensity->setValidator(validator);
+    m_EnvFogEnabledCB = new QCheckBox("Enable Distance Fog");
+    m_EnvFogColorBtn = new QPushButton();
+    m_EnvFogDensity = new QLineEdit(); m_EnvFogDensity->setValidator(validator);
+    m_EnvExposure = new QLineEdit(); m_EnvExposure->setValidator(validator);
+
+    connect(m_EnvAmbientColorBtn, &QPushButton::clicked, this, &PropertiesPanel::OnEnvironmentAmbientColorClicked);
+    connect(m_EnvAmbientIntensity, &QLineEdit::textEdited, this, &PropertiesPanel::OnEnvironmentChanged);
+    connect(m_EnvFogEnabledCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnEnvironmentChanged);
+    connect(m_EnvFogColorBtn, &QPushButton::clicked, this, &PropertiesPanel::OnEnvironmentFogColorClicked);
+    connect(m_EnvFogDensity, &QLineEdit::textEdited, this, &PropertiesPanel::OnEnvironmentChanged);
+    connect(m_EnvExposure, &QLineEdit::textEdited, this, &PropertiesPanel::OnEnvironmentChanged);
+
+    envLayout->addRow("Ambient Color", m_EnvAmbientColorBtn);
+    envLayout->addRow("Ambient Intensity", m_EnvAmbientIntensity);
+    envLayout->addRow("Distance Fog", m_EnvFogEnabledCB);
+    envLayout->addRow("Fog Color", m_EnvFogColorBtn);
+    envLayout->addRow("Fog Density", m_EnvFogDensity);
+    envLayout->addRow("Exposure", m_EnvExposure);
+    m_MainLayout->addWidget(m_EnvironmentGroup);
 
     // --- Skybox Group ---
     m_SkyboxGroup = new QGroupBox("Skybox");
@@ -359,12 +445,125 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
 
     m_MainLayout->addWidget(m_TerrainGroup);
 
+    // --- UI Widget Group ---
+    m_UIWidgetGroup = new QGroupBox("UI Widget");
+    QFormLayout* uiWidgetLayout = new QFormLayout(m_UIWidgetGroup);
+    uiWidgetLayout->setContentsMargins(8, 10, 8, 8);
+    uiWidgetLayout->setSpacing(6);
+
+    m_UIWidgetTypeCombo = new QComboBox();
+    m_UIWidgetTypeCombo->addItems({ "Text", "Panel", "Progress Bar", "Crosshair" });
+    m_UIWidgetVisibleCB = new QCheckBox("Visible");
+    m_UIWidgetTextEdit = new QLineEdit();
+
+    QHBoxLayout* uiPosRow = new QHBoxLayout();
+    uiPosRow->setContentsMargins(0, 0, 0, 0);
+    m_UIWidgetPosX = new QLineEdit(); m_UIWidgetPosX->setValidator(validator);
+    m_UIWidgetPosY = new QLineEdit(); m_UIWidgetPosY->setValidator(validator);
+    uiPosRow->addWidget(new QLabel("X")); uiPosRow->addWidget(m_UIWidgetPosX);
+    uiPosRow->addWidget(new QLabel("Y")); uiPosRow->addWidget(m_UIWidgetPosY);
+
+    QHBoxLayout* uiSizeRow = new QHBoxLayout();
+    uiSizeRow->setContentsMargins(0, 0, 0, 0);
+    m_UIWidgetWidth = new QLineEdit(); m_UIWidgetWidth->setValidator(validator);
+    m_UIWidgetHeight = new QLineEdit(); m_UIWidgetHeight->setValidator(validator);
+    uiSizeRow->addWidget(new QLabel("W")); uiSizeRow->addWidget(m_UIWidgetWidth);
+    uiSizeRow->addWidget(new QLabel("H")); uiSizeRow->addWidget(m_UIWidgetHeight);
+
+    m_UIWidgetFontSize = new QLineEdit(); m_UIWidgetFontSize->setValidator(validator);
+    m_UIWidgetValue = new QLineEdit(); m_UIWidgetValue->setValidator(validator);
+    m_UIWidgetColorBtn = new QPushButton();
+
+    connect(m_UIWidgetTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &PropertiesPanel::OnUIWidgetChanged);
+    connect(m_UIWidgetVisibleCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnUIWidgetChanged);
+    connect(m_UIWidgetTextEdit, &QLineEdit::textEdited, this, &PropertiesPanel::OnUIWidgetChanged);
+    connect(m_UIWidgetPosX, &QLineEdit::textEdited, this, &PropertiesPanel::OnUIWidgetChanged);
+    connect(m_UIWidgetPosY, &QLineEdit::textEdited, this, &PropertiesPanel::OnUIWidgetChanged);
+    connect(m_UIWidgetWidth, &QLineEdit::textEdited, this, &PropertiesPanel::OnUIWidgetChanged);
+    connect(m_UIWidgetHeight, &QLineEdit::textEdited, this, &PropertiesPanel::OnUIWidgetChanged);
+    connect(m_UIWidgetFontSize, &QLineEdit::textEdited, this, &PropertiesPanel::OnUIWidgetChanged);
+    connect(m_UIWidgetValue, &QLineEdit::textEdited, this, &PropertiesPanel::OnUIWidgetChanged);
+    connect(m_UIWidgetColorBtn, &QPushButton::clicked, this, &PropertiesPanel::OnUIWidgetColorClicked);
+
+    uiWidgetLayout->addRow("Type", m_UIWidgetTypeCombo);
+    uiWidgetLayout->addRow("Visible", m_UIWidgetVisibleCB);
+    uiWidgetLayout->addRow("Text", m_UIWidgetTextEdit);
+    uiWidgetLayout->addRow("Position", uiPosRow);
+    uiWidgetLayout->addRow("Size", uiSizeRow);
+    uiWidgetLayout->addRow("Font Size", m_UIWidgetFontSize);
+    uiWidgetLayout->addRow("Value (0-1)", m_UIWidgetValue);
+    uiWidgetLayout->addRow("Color", m_UIWidgetColorBtn);
+
+    m_MainLayout->addWidget(m_UIWidgetGroup);
+
+    // --- Particle Emitter Group ---
+    m_ParticleGroup = new QGroupBox("Particle Emitter");
+    QFormLayout* partLayout = new QFormLayout(m_ParticleGroup);
+    partLayout->setContentsMargins(8, 10, 8, 8);
+    partLayout->setSpacing(6);
+
+    m_PartPlayingCB = new QCheckBox("Playing");
+    m_PartLoopCB = new QCheckBox("Loop");
+    m_PartAdditiveCB = new QCheckBox("Additive Glow");
+    m_PartRate = new QLineEdit(); m_PartRate->setValidator(validator);
+    m_PartMax = new QLineEdit(); m_PartMax->setValidator(new QIntValidator(1, 5000, this));
+    m_PartLifetime = new QLineEdit(); m_PartLifetime->setValidator(validator);
+    m_PartStartSize = new QLineEdit(); m_PartStartSize->setValidator(validator);
+    m_PartEndSize = new QLineEdit(); m_PartEndSize->setValidator(validator);
+    m_PartGravity = new QLineEdit(); m_PartGravity->setValidator(validator);
+    m_PartVelX = new QLineEdit(); m_PartVelX->setValidator(validator);
+    m_PartVelY = new QLineEdit(); m_PartVelY->setValidator(validator);
+    m_PartVelZ = new QLineEdit(); m_PartVelZ->setValidator(validator);
+    m_PartSpreadX = new QLineEdit(); m_PartSpreadX->setValidator(validator);
+    m_PartSpreadY = new QLineEdit(); m_PartSpreadY->setValidator(validator);
+    m_PartSpreadZ = new QLineEdit(); m_PartSpreadZ->setValidator(validator);
+    m_PartStartColorBtn = new QPushButton();
+    m_PartEndColorBtn = new QPushButton();
+    m_PartBurstBtn = new QPushButton("Burst 25 Particles");
+
+    connect(m_PartPlayingCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartLoopCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartAdditiveCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartRate, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartMax, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartLifetime, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartStartSize, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartEndSize, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartGravity, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartVelX, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartVelY, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartVelZ, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartSpreadX, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartSpreadY, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartSpreadZ, &QLineEdit::textEdited, this, &PropertiesPanel::OnParticleEmitterChanged);
+    connect(m_PartStartColorBtn, &QPushButton::clicked, this, &PropertiesPanel::OnParticleStartColorClicked);
+    connect(m_PartEndColorBtn, &QPushButton::clicked, this, &PropertiesPanel::OnParticleEndColorClicked);
+    connect(m_PartBurstBtn, &QPushButton::clicked, this, &PropertiesPanel::OnParticleBurstClicked);
+
+    partLayout->addRow("Playing", m_PartPlayingCB);
+    partLayout->addRow("Loop", m_PartLoopCB);
+    partLayout->addRow("Blend", m_PartAdditiveCB);
+    partLayout->addRow("Emit Rate", m_PartRate);
+    partLayout->addRow("Max Count", m_PartMax);
+    partLayout->addRow("Lifetime", m_PartLifetime);
+    partLayout->addRow("Start Size", m_PartStartSize);
+    partLayout->addRow("End Size", m_PartEndSize);
+    partLayout->addRow("Gravity", m_PartGravity);
+    partLayout->addRow("Velocity", CreateVec3Row(m_PartVelX, m_PartVelY, m_PartVelZ, m_ParticleGroup));
+    partLayout->addRow("Spread", CreateVec3Row(m_PartSpreadX, m_PartSpreadY, m_PartSpreadZ, m_ParticleGroup));
+    partLayout->addRow("Start Color", m_PartStartColorBtn);
+    partLayout->addRow("End Color", m_PartEndColorBtn);
+    partLayout->addRow("", m_PartBurstBtn);
+    m_MainLayout->addWidget(m_ParticleGroup);
+
     // --- Unified Add Component Menu Button ---
     m_AddComponentBtn = new QPushButton("Add Component");
     m_AddComponentBtn->setProperty("variant", "primary");
     QMenu* addMenu = new QMenu(m_AddComponentBtn);
     m_ActAddRigidBody   = addMenu->addAction("RigidBody 3D");
     m_ActAddBoxCollider = addMenu->addAction("Box Collider 3D");
+    m_ActAddSphereCollider = addMenu->addAction("Sphere Collider 3D");
+    m_ActAddCapsuleCollider = addMenu->addAction("Capsule Collider 3D");
     m_ActAddScript      = addMenu->addAction("Native C++ Script");
     m_ActAddLuaScript   = addMenu->addAction("Lua Script");
     m_ActAddCamera      = addMenu->addAction("Camera");
@@ -372,9 +571,14 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     m_ActAddSkybox      = addMenu->addAction("Skybox");
     m_ActAddAudio       = addMenu->addAction("Audio Source");
     m_ActAddTerrain     = addMenu->addAction("Terrain");
+    m_ActAddUIWidget    = addMenu->addAction("UI Widget");
+    m_ActAddEnvironment = addMenu->addAction("Environment & Fog");
+    m_ActAddParticleEmitter = addMenu->addAction("Particle Emitter");
 
     connect(m_ActAddRigidBody,   &QAction::triggered, this, &PropertiesPanel::OnAddRigidBodyComponent);
     connect(m_ActAddBoxCollider, &QAction::triggered, this, &PropertiesPanel::OnAddBoxColliderComponent);
+    connect(m_ActAddSphereCollider, &QAction::triggered, this, &PropertiesPanel::OnAddSphereColliderComponent);
+    connect(m_ActAddCapsuleCollider, &QAction::triggered, this, &PropertiesPanel::OnAddCapsuleColliderComponent);
     connect(m_ActAddScript,      &QAction::triggered, this, &PropertiesPanel::OnAddScriptComponent);
     connect(m_ActAddLuaScript,   &QAction::triggered, this, &PropertiesPanel::OnAddLuaScriptComponent);
     connect(m_ActAddCamera,      &QAction::triggered, this, &PropertiesPanel::OnAddCameraComponent);
@@ -382,6 +586,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     connect(m_ActAddSkybox,      &QAction::triggered, this, &PropertiesPanel::OnAddSkyboxComponent);
     connect(m_ActAddAudio,       &QAction::triggered, this, &PropertiesPanel::OnAddAudioComponent);
     connect(m_ActAddTerrain,     &QAction::triggered, this, &PropertiesPanel::OnAddTerrainComponent);
+    connect(m_ActAddUIWidget,    &QAction::triggered, this, &PropertiesPanel::OnAddUIWidgetComponent);
+    connect(m_ActAddEnvironment, &QAction::triggered, this, &PropertiesPanel::OnAddEnvironmentComponent);
+    connect(m_ActAddParticleEmitter, &QAction::triggered, this, &PropertiesPanel::OnAddParticleEmitterComponent);
 
     m_AddComponentBtn->setMenu(addMenu);
     m_MainLayout->addSpacing(6);
@@ -435,6 +642,8 @@ void PropertiesPanel::DrawComponents()
         m_TransformGroup->hide();
         m_RigidBodyGroup->hide();
         m_BoxColliderGroup->hide();
+        m_SphereColliderGroup->hide();
+        m_CapsuleColliderGroup->hide();
         m_ScriptGroup->hide();
         m_CameraGroup->hide();
         m_MeshGroup->hide();
@@ -443,6 +652,9 @@ void PropertiesPanel::DrawComponents()
         m_AudioGroup->hide();
         m_LuaScriptGroup->hide();
         m_TerrainGroup->hide();
+        m_UIWidgetGroup->hide();
+        m_EnvironmentGroup->hide();
+        m_ParticleGroup->hide();
         m_AddComponentBtn->hide();
         return;
     }
@@ -489,14 +701,66 @@ void PropertiesPanel::DrawComponents()
 
     if (m_SelectionContext.HasComponent<Heron::BoxCollider3DComponent>()) {
         auto& collider = m_SelectionContext.GetComponent<Heron::BoxCollider3DComponent>();
+        m_SizeX->blockSignals(true); m_SizeY->blockSignals(true); m_SizeZ->blockSignals(true);
+        m_BoxIsTriggerCB->blockSignals(true); m_BoxFriction->blockSignals(true); m_BoxRestitution->blockSignals(true);
         m_SizeX->setText(QString::number(collider.HalfSize[0] * 2.0f));
         m_SizeY->setText(QString::number(collider.HalfSize[1] * 2.0f));
         m_SizeZ->setText(QString::number(collider.HalfSize[2] * 2.0f));
+        m_BoxIsTriggerCB->setChecked(collider.IsTrigger);
+        m_BoxFriction->setText(QString::number(collider.Friction));
+        m_BoxRestitution->setText(QString::number(collider.Restitution));
+        m_SizeX->blockSignals(false); m_SizeY->blockSignals(false); m_SizeZ->blockSignals(false);
+        m_BoxIsTriggerCB->blockSignals(false); m_BoxFriction->blockSignals(false); m_BoxRestitution->blockSignals(false);
         m_BoxColliderGroup->show();
         m_ActAddBoxCollider->setVisible(false);
     } else {
         m_BoxColliderGroup->hide();
         m_ActAddBoxCollider->setVisible(true);
+    }
+
+    if (m_SelectionContext.HasComponent<Heron::SphereCollider3DComponent>()) {
+        auto& sc = m_SelectionContext.GetComponent<Heron::SphereCollider3DComponent>();
+        m_SphereRadius->blockSignals(true);
+        m_SphereIsTriggerCB->blockSignals(true);
+        m_SphereFriction->blockSignals(true);
+        m_SphereRestitution->blockSignals(true);
+        m_SphereRadius->setText(QString::number(sc.Radius));
+        m_SphereIsTriggerCB->setChecked(sc.IsTrigger);
+        m_SphereFriction->setText(QString::number(sc.Friction));
+        m_SphereRestitution->setText(QString::number(sc.Restitution));
+        m_SphereRadius->blockSignals(false);
+        m_SphereIsTriggerCB->blockSignals(false);
+        m_SphereFriction->blockSignals(false);
+        m_SphereRestitution->blockSignals(false);
+        m_SphereColliderGroup->show();
+        m_ActAddSphereCollider->setVisible(false);
+    } else {
+        m_SphereColliderGroup->hide();
+        m_ActAddSphereCollider->setVisible(true);
+    }
+
+    if (m_SelectionContext.HasComponent<Heron::CapsuleCollider3DComponent>()) {
+        auto& cc = m_SelectionContext.GetComponent<Heron::CapsuleCollider3DComponent>();
+        m_CapsuleRadius->blockSignals(true);
+        m_CapsuleHeight->blockSignals(true);
+        m_CapsuleIsTriggerCB->blockSignals(true);
+        m_CapsuleFriction->blockSignals(true);
+        m_CapsuleRestitution->blockSignals(true);
+        m_CapsuleRadius->setText(QString::number(cc.Radius));
+        m_CapsuleHeight->setText(QString::number(cc.Height));
+        m_CapsuleIsTriggerCB->setChecked(cc.IsTrigger);
+        m_CapsuleFriction->setText(QString::number(cc.Friction));
+        m_CapsuleRestitution->setText(QString::number(cc.Restitution));
+        m_CapsuleRadius->blockSignals(false);
+        m_CapsuleHeight->blockSignals(false);
+        m_CapsuleIsTriggerCB->blockSignals(false);
+        m_CapsuleFriction->blockSignals(false);
+        m_CapsuleRestitution->blockSignals(false);
+        m_CapsuleColliderGroup->show();
+        m_ActAddCapsuleCollider->setVisible(false);
+    } else {
+        m_CapsuleColliderGroup->hide();
+        m_ActAddCapsuleCollider->setVisible(true);
     }
 
     if (m_SelectionContext.HasComponent<Heron::NativeScriptComponent>()) {
@@ -601,15 +865,53 @@ void PropertiesPanel::DrawComponents()
         QColor c((int)(light.Color[0]*255), (int)(light.Color[1]*255), (int)(light.Color[2]*255));
         StyleColorButton(m_LightColorBtn, c);
 
+        m_LightTypeCombo->blockSignals(true);
         m_LightIntensity->blockSignals(true);
+        m_LightRange->blockSignals(true);
+        m_LightCastShadowsCB->blockSignals(true);
+
+        m_LightTypeCombo->setCurrentIndex((int)light.Type);
         m_LightIntensity->setText(QString::number(light.Intensity));
+        m_LightRange->setText(QString::number(light.Range));
+        m_LightCastShadowsCB->setChecked(light.CastShadows);
+
+        m_LightTypeCombo->blockSignals(false);
         m_LightIntensity->blockSignals(false);
+        m_LightRange->blockSignals(false);
+        m_LightCastShadowsCB->blockSignals(false);
 
         m_LightGroup->show();
         m_ActAddLight->setVisible(false);
     } else {
         m_LightGroup->hide();
         m_ActAddLight->setVisible(true);
+    }
+
+    if (m_SelectionContext.HasComponent<Heron::EnvironmentComponent>()) {
+        auto& env = m_SelectionContext.GetComponent<Heron::EnvironmentComponent>();
+        StyleColorButton(m_EnvAmbientColorBtn, QColor((int)(env.AmbientColor[0]*255), (int)(env.AmbientColor[1]*255), (int)(env.AmbientColor[2]*255)));
+        StyleColorButton(m_EnvFogColorBtn, QColor((int)(env.FogColor[0]*255), (int)(env.FogColor[1]*255), (int)(env.FogColor[2]*255)));
+
+        m_EnvAmbientIntensity->blockSignals(true);
+        m_EnvFogEnabledCB->blockSignals(true);
+        m_EnvFogDensity->blockSignals(true);
+        m_EnvExposure->blockSignals(true);
+
+        m_EnvAmbientIntensity->setText(QString::number(env.AmbientIntensity));
+        m_EnvFogEnabledCB->setChecked(env.FogEnabled);
+        m_EnvFogDensity->setText(QString::number(env.FogDensity));
+        m_EnvExposure->setText(QString::number(env.Exposure));
+
+        m_EnvAmbientIntensity->blockSignals(false);
+        m_EnvFogEnabledCB->blockSignals(false);
+        m_EnvFogDensity->blockSignals(false);
+        m_EnvExposure->blockSignals(false);
+
+        m_EnvironmentGroup->show();
+        m_ActAddEnvironment->setVisible(false);
+    } else {
+        m_EnvironmentGroup->hide();
+        m_ActAddEnvironment->setVisible(true);
     }
 
     if (m_SelectionContext.HasComponent<Heron::SkyboxComponent>()) {
@@ -770,11 +1072,107 @@ void PropertiesPanel::DrawComponents()
         m_ActAddTerrain->setVisible(true);
     }
 
+    if (m_SelectionContext.HasComponent<Heron::UIWidgetComponent>()) {
+        auto& widget = m_SelectionContext.GetComponent<Heron::UIWidgetComponent>();
+
+        m_UIWidgetTypeCombo->blockSignals(true);
+        m_UIWidgetVisibleCB->blockSignals(true);
+        m_UIWidgetTextEdit->blockSignals(true);
+        m_UIWidgetPosX->blockSignals(true);
+        m_UIWidgetPosY->blockSignals(true);
+        m_UIWidgetWidth->blockSignals(true);
+        m_UIWidgetHeight->blockSignals(true);
+        m_UIWidgetFontSize->blockSignals(true);
+        m_UIWidgetValue->blockSignals(true);
+
+        m_UIWidgetTypeCombo->setCurrentIndex((int)widget.Type);
+        m_UIWidgetVisibleCB->setChecked(widget.Visible);
+        m_UIWidgetTextEdit->setText(QString::fromStdString(widget.Text));
+        m_UIWidgetPosX->setText(QString::number(widget.Position[0]));
+        m_UIWidgetPosY->setText(QString::number(widget.Position[1]));
+        m_UIWidgetWidth->setText(QString::number(widget.Size[0]));
+        m_UIWidgetHeight->setText(QString::number(widget.Size[1]));
+        m_UIWidgetFontSize->setText(QString::number(widget.FontSize));
+        m_UIWidgetValue->setText(QString::number(widget.Value));
+
+        QColor c((int)(widget.Color[0] * 255), (int)(widget.Color[1] * 255), (int)(widget.Color[2] * 255));
+        StyleColorButton(m_UIWidgetColorBtn, c);
+
+        m_UIWidgetTypeCombo->blockSignals(false);
+        m_UIWidgetVisibleCB->blockSignals(false);
+        m_UIWidgetTextEdit->blockSignals(false);
+        m_UIWidgetPosX->blockSignals(false);
+        m_UIWidgetPosY->blockSignals(false);
+        m_UIWidgetWidth->blockSignals(false);
+        m_UIWidgetHeight->blockSignals(false);
+        m_UIWidgetFontSize->blockSignals(false);
+        m_UIWidgetValue->blockSignals(false);
+
+        m_UIWidgetGroup->show();
+        m_ActAddUIWidget->setVisible(false);
+    } else {
+        m_UIWidgetGroup->hide();
+        m_ActAddUIWidget->setVisible(true);
+    }
+
+    if (m_SelectionContext.HasComponent<Heron::ParticleEmitterComponent>()) {
+        auto& pe = m_SelectionContext.GetComponent<Heron::ParticleEmitterComponent>();
+        m_PartPlayingCB->blockSignals(true);
+        m_PartLoopCB->blockSignals(true);
+        m_PartAdditiveCB->blockSignals(true);
+        m_PartRate->blockSignals(true);
+        m_PartMax->blockSignals(true);
+        m_PartLifetime->blockSignals(true);
+        m_PartStartSize->blockSignals(true);
+        m_PartEndSize->blockSignals(true);
+        m_PartGravity->blockSignals(true);
+        m_PartVelX->blockSignals(true); m_PartVelY->blockSignals(true); m_PartVelZ->blockSignals(true);
+        m_PartSpreadX->blockSignals(true); m_PartSpreadY->blockSignals(true); m_PartSpreadZ->blockSignals(true);
+
+        m_PartPlayingCB->setChecked(pe.Playing);
+        m_PartLoopCB->setChecked(pe.Loop);
+        m_PartAdditiveCB->setChecked(pe.Additive);
+        m_PartRate->setText(QString::number(pe.EmitRate));
+        m_PartMax->setText(QString::number(pe.MaxParticles));
+        m_PartLifetime->setText(QString::number(pe.Lifetime));
+        m_PartStartSize->setText(QString::number(pe.StartSize));
+        m_PartEndSize->setText(QString::number(pe.EndSize));
+        m_PartGravity->setText(QString::number(pe.Gravity));
+        m_PartVelX->setText(QString::number(pe.Velocity[0]));
+        m_PartVelY->setText(QString::number(pe.Velocity[1]));
+        m_PartVelZ->setText(QString::number(pe.Velocity[2]));
+        m_PartSpreadX->setText(QString::number(pe.VelocitySpread[0]));
+        m_PartSpreadY->setText(QString::number(pe.VelocitySpread[1]));
+        m_PartSpreadZ->setText(QString::number(pe.VelocitySpread[2]));
+        StyleColorButton(m_PartStartColorBtn, QColor((int)(pe.StartColor[0]*255), (int)(pe.StartColor[1]*255), (int)(pe.StartColor[2]*255)));
+        StyleColorButton(m_PartEndColorBtn, QColor((int)(pe.EndColor[0]*255), (int)(pe.EndColor[1]*255), (int)(pe.EndColor[2]*255)));
+
+        m_PartPlayingCB->blockSignals(false);
+        m_PartLoopCB->blockSignals(false);
+        m_PartAdditiveCB->blockSignals(false);
+        m_PartRate->blockSignals(false);
+        m_PartMax->blockSignals(false);
+        m_PartLifetime->blockSignals(false);
+        m_PartStartSize->blockSignals(false);
+        m_PartEndSize->blockSignals(false);
+        m_PartGravity->blockSignals(false);
+        m_PartVelX->blockSignals(false); m_PartVelY->blockSignals(false); m_PartVelZ->blockSignals(false);
+        m_PartSpreadX->blockSignals(false); m_PartSpreadY->blockSignals(false); m_PartSpreadZ->blockSignals(false);
+
+        m_ParticleGroup->show();
+        m_ActAddParticleEmitter->setVisible(false);
+    } else {
+        m_ParticleGroup->hide();
+        m_ActAddParticleEmitter->setVisible(true);
+    }
+
     const bool anyCanAdd = m_ActAddRigidBody->isVisible() || m_ActAddBoxCollider->isVisible() ||
+                           m_ActAddSphereCollider->isVisible() || m_ActAddCapsuleCollider->isVisible() ||
                            m_ActAddScript->isVisible() || m_ActAddLuaScript->isVisible() ||
                            m_ActAddCamera->isVisible() || m_ActAddLight->isVisible() ||
                            m_ActAddSkybox->isVisible() || m_ActAddAudio->isVisible() ||
-                           m_ActAddTerrain->isVisible();
+                           m_ActAddTerrain->isVisible() || m_ActAddUIWidget->isVisible() ||
+                           m_ActAddEnvironment->isVisible() || m_ActAddParticleEmitter->isVisible();
     m_AddComponentBtn->setVisible(anyCanAdd);
 }
 
@@ -808,6 +1206,48 @@ void PropertiesPanel::OnTransformChanged()
         collider.HalfSize[0] = m_SizeX->text().toFloat() / 2.0f;
         collider.HalfSize[1] = m_SizeY->text().toFloat() / 2.0f;
         collider.HalfSize[2] = m_SizeZ->text().toFloat() / 2.0f;
+        collider.IsTrigger = m_BoxIsTriggerCB->isChecked();
+        collider.Friction = m_BoxFriction->text().toFloat();
+        collider.Restitution = m_BoxRestitution->text().toFloat();
+    }
+}
+
+void PropertiesPanel::OnAddSphereColliderComponent()
+{
+    if (m_SelectionContext && !m_SelectionContext.HasComponent<Heron::SphereCollider3DComponent>()) {
+        m_SelectionContext.AddComponent<Heron::SphereCollider3DComponent>();
+        DrawComponents();
+    }
+}
+
+void PropertiesPanel::OnSphereColliderChanged()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::SphereCollider3DComponent>()) {
+        auto& sc = m_SelectionContext.GetComponent<Heron::SphereCollider3DComponent>();
+        sc.Radius = std::max(0.01f, m_SphereRadius->text().toFloat());
+        sc.IsTrigger = m_SphereIsTriggerCB->isChecked();
+        sc.Friction = m_SphereFriction->text().toFloat();
+        sc.Restitution = m_SphereRestitution->text().toFloat();
+    }
+}
+
+void PropertiesPanel::OnAddCapsuleColliderComponent()
+{
+    if (m_SelectionContext && !m_SelectionContext.HasComponent<Heron::CapsuleCollider3DComponent>()) {
+        m_SelectionContext.AddComponent<Heron::CapsuleCollider3DComponent>();
+        DrawComponents();
+    }
+}
+
+void PropertiesPanel::OnCapsuleColliderChanged()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::CapsuleCollider3DComponent>()) {
+        auto& cc = m_SelectionContext.GetComponent<Heron::CapsuleCollider3DComponent>();
+        cc.Radius = std::max(0.01f, m_CapsuleRadius->text().toFloat());
+        cc.Height = std::max(cc.Radius * 2.0f, m_CapsuleHeight->text().toFloat());
+        cc.IsTrigger = m_CapsuleIsTriggerCB->isChecked();
+        cc.Friction = m_CapsuleFriction->text().toFloat();
+        cc.Restitution = m_CapsuleRestitution->text().toFloat();
     }
 }
 
@@ -963,7 +1403,59 @@ void PropertiesPanel::OnLightIntensityChanged()
 {
     if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::LightComponent>()) {
         auto& light = m_SelectionContext.GetComponent<Heron::LightComponent>();
+        light.Type = (Heron::LightType)m_LightTypeCombo->currentIndex();
         light.Intensity = m_LightIntensity->text().toFloat();
+        light.Range = std::max(0.1f, m_LightRange->text().toFloat());
+        light.CastShadows = m_LightCastShadowsCB->isChecked();
+    }
+}
+
+void PropertiesPanel::OnAddEnvironmentComponent()
+{
+    if (m_SelectionContext && !m_SelectionContext.HasComponent<Heron::EnvironmentComponent>()) {
+        m_SelectionContext.AddComponent<Heron::EnvironmentComponent>();
+        DrawComponents();
+    }
+}
+
+void PropertiesPanel::OnEnvironmentChanged()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::EnvironmentComponent>()) {
+        auto& env = m_SelectionContext.GetComponent<Heron::EnvironmentComponent>();
+        env.AmbientIntensity = m_EnvAmbientIntensity->text().toFloat();
+        env.FogEnabled = m_EnvFogEnabledCB->isChecked();
+        env.FogDensity = std::max(0.0f, m_EnvFogDensity->text().toFloat());
+        env.Exposure = std::max(0.01f, m_EnvExposure->text().toFloat());
+    }
+}
+
+void PropertiesPanel::OnEnvironmentAmbientColorClicked()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::EnvironmentComponent>()) {
+        auto& env = m_SelectionContext.GetComponent<Heron::EnvironmentComponent>();
+        QColor init((int)(env.AmbientColor[0]*255), (int)(env.AmbientColor[1]*255), (int)(env.AmbientColor[2]*255));
+        QColor next = QColorDialog::getColor(init, this, "Pick Ambient Color");
+        if (next.isValid()) {
+            env.AmbientColor[0] = (float)next.redF();
+            env.AmbientColor[1] = (float)next.greenF();
+            env.AmbientColor[2] = (float)next.blueF();
+            DrawComponents();
+        }
+    }
+}
+
+void PropertiesPanel::OnEnvironmentFogColorClicked()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::EnvironmentComponent>()) {
+        auto& env = m_SelectionContext.GetComponent<Heron::EnvironmentComponent>();
+        QColor init((int)(env.FogColor[0]*255), (int)(env.FogColor[1]*255), (int)(env.FogColor[2]*255));
+        QColor next = QColorDialog::getColor(init, this, "Pick Fog Color");
+        if (next.isValid()) {
+            env.FogColor[0] = (float)next.redF();
+            env.FogColor[1] = (float)next.greenF();
+            env.FogColor[2] = (float)next.blueF();
+            DrawComponents();
+        }
     }
 }
 
@@ -1217,6 +1709,117 @@ void PropertiesPanel::OnTerrainValuesChanged()
         if (oldSize != terrain.Size || oldHeight != terrain.HeightScale || oldRes != terrain.Resolution || oldTiling != terrain.TextureTiling) {
             terrain.Mesh = nullptr;
         }
+    }
+}
+
+// ===================== UI Widget Slots =====================
+
+void PropertiesPanel::OnAddUIWidgetComponent()
+{
+    if (m_SelectionContext && !m_SelectionContext.HasComponent<Heron::UIWidgetComponent>()) {
+        m_SelectionContext.AddComponent<Heron::UIWidgetComponent>();
+        DrawComponents();
+    }
+}
+
+void PropertiesPanel::OnUIWidgetChanged()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::UIWidgetComponent>()) {
+        auto& widget = m_SelectionContext.GetComponent<Heron::UIWidgetComponent>();
+        widget.Type = (Heron::UIWidgetType)m_UIWidgetTypeCombo->currentIndex();
+        widget.Visible = m_UIWidgetVisibleCB->isChecked();
+        widget.Text = m_UIWidgetTextEdit->text().toStdString();
+        widget.Position[0] = m_UIWidgetPosX->text().toFloat();
+        widget.Position[1] = m_UIWidgetPosY->text().toFloat();
+        widget.Size[0] = m_UIWidgetWidth->text().toFloat();
+        widget.Size[1] = m_UIWidgetHeight->text().toFloat();
+        widget.FontSize = m_UIWidgetFontSize->text().toFloat();
+        widget.Value = m_UIWidgetValue->text().toFloat();
+    }
+}
+
+void PropertiesPanel::OnUIWidgetColorClicked()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::UIWidgetComponent>()) {
+        auto& widget = m_SelectionContext.GetComponent<Heron::UIWidgetComponent>();
+        QColor initial((int)(widget.Color[0] * 255), (int)(widget.Color[1] * 255), (int)(widget.Color[2] * 255), (int)(widget.Color[3] * 255));
+        QColor newColor = QColorDialog::getColor(initial, this, "Pick UI Widget Color", QColorDialog::ShowAlphaChannel);
+        if (newColor.isValid()) {
+            widget.Color[0] = (float)newColor.redF();
+            widget.Color[1] = (float)newColor.greenF();
+            widget.Color[2] = (float)newColor.blueF();
+            widget.Color[3] = (float)newColor.alphaF();
+            DrawComponents();
+        }
+    }
+}
+
+void PropertiesPanel::OnAddParticleEmitterComponent()
+{
+    if (m_SelectionContext && !m_SelectionContext.HasComponent<Heron::ParticleEmitterComponent>()) {
+        m_SelectionContext.AddComponent<Heron::ParticleEmitterComponent>();
+        DrawComponents();
+    }
+}
+
+void PropertiesPanel::OnParticleEmitterChanged()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::ParticleEmitterComponent>()) {
+        auto& pe = m_SelectionContext.GetComponent<Heron::ParticleEmitterComponent>();
+        pe.Playing = m_PartPlayingCB->isChecked();
+        pe.Loop = m_PartLoopCB->isChecked();
+        pe.Additive = m_PartAdditiveCB->isChecked();
+        pe.EmitRate = std::max(0.0f, m_PartRate->text().toFloat());
+        pe.MaxParticles = std::max(1, m_PartMax->text().toInt());
+        pe.Lifetime = std::max(0.05f, m_PartLifetime->text().toFloat());
+        pe.StartSize = std::max(0.001f, m_PartStartSize->text().toFloat());
+        pe.EndSize = std::max(0.0f, m_PartEndSize->text().toFloat());
+        pe.Gravity = m_PartGravity->text().toFloat();
+        pe.Velocity[0] = m_PartVelX->text().toFloat();
+        pe.Velocity[1] = m_PartVelY->text().toFloat();
+        pe.Velocity[2] = m_PartVelZ->text().toFloat();
+        pe.VelocitySpread[0] = m_PartSpreadX->text().toFloat();
+        pe.VelocitySpread[1] = m_PartSpreadY->text().toFloat();
+        pe.VelocitySpread[2] = m_PartSpreadZ->text().toFloat();
+    }
+}
+
+void PropertiesPanel::OnParticleStartColorClicked()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::ParticleEmitterComponent>()) {
+        auto& pe = m_SelectionContext.GetComponent<Heron::ParticleEmitterComponent>();
+        QColor init((int)(pe.StartColor[0]*255), (int)(pe.StartColor[1]*255), (int)(pe.StartColor[2]*255), (int)(pe.StartColor[3]*255));
+        QColor next = QColorDialog::getColor(init, this, "Pick Particle Start Color", QColorDialog::ShowAlphaChannel);
+        if (next.isValid()) {
+            pe.StartColor[0] = (float)next.redF();
+            pe.StartColor[1] = (float)next.greenF();
+            pe.StartColor[2] = (float)next.blueF();
+            pe.StartColor[3] = (float)next.alphaF();
+            DrawComponents();
+        }
+    }
+}
+
+void PropertiesPanel::OnParticleEndColorClicked()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::ParticleEmitterComponent>()) {
+        auto& pe = m_SelectionContext.GetComponent<Heron::ParticleEmitterComponent>();
+        QColor init((int)(pe.EndColor[0]*255), (int)(pe.EndColor[1]*255), (int)(pe.EndColor[2]*255), (int)(pe.EndColor[3]*255));
+        QColor next = QColorDialog::getColor(init, this, "Pick Particle End Color", QColorDialog::ShowAlphaChannel);
+        if (next.isValid()) {
+            pe.EndColor[0] = (float)next.redF();
+            pe.EndColor[1] = (float)next.greenF();
+            pe.EndColor[2] = (float)next.blueF();
+            pe.EndColor[3] = (float)next.alphaF();
+            DrawComponents();
+        }
+    }
+}
+
+void PropertiesPanel::OnParticleBurstClicked()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::ParticleEmitterComponent>()) {
+        m_SelectionContext.GetComponent<Heron::ParticleEmitterComponent>().PendingBurst += 25;
     }
 }
 

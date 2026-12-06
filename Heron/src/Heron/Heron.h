@@ -29,6 +29,7 @@
 // ---Scripting-----------------------
 #include "Heron/Scripting/ScriptableEntity.h"
 #include "Heron/Scripting/ScriptRegistry.h"
+#include "Heron/UI/UISystem.h"
 
 #include "Events/Event.h"
 #include "Events/ApplicationEvent.h"

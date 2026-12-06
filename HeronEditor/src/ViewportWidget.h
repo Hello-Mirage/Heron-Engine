@@ -41,8 +41,14 @@ public:
 
 signals:
     void EntitySpawned();
+    void EntitySelected(Heron::Entity entity);
     void SceneChanged(Heron::Scene* newScene);
     void PropertiesChanged();
+    void TransformCommitted(Heron::Entity entity,
+                            glm::vec3 oldPos, glm::vec3 oldRot, glm::vec3 oldScale,
+                            glm::vec3 newPos, glm::vec3 newRot, glm::vec3 newScale);
+    void SceneFileDropped(const QString& filePath);
+    void GizmoModeChanged(GizmoMode mode);
 
 public slots:
     void SetSelectedEntity(Heron::Entity entity) { m_SelectedEntity = entity; }
@@ -56,8 +62,11 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
     void enterEvent(QEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
 private slots:
     void updateGameLoop();
@@ -71,14 +80,25 @@ private:
     void CreateTerrainShader();
     void CreateGrassShader();
     void CreateSkyboxShader();
+    void CreateShadowResources();
+    void CreateParticleResources();
+    void RenderShadowPass(const glm::mat4& lightSpaceMatrix);
+    void RenderParticles(const glm::mat4& viewProj, const glm::vec3& camRight, const glm::vec3& camUp,
+                         const glm::vec3& camPos, bool fogEnabled, const glm::vec3& fogColor, float fogDensity);
+    Heron::Ref<Heron::VertexArray> ResolveMeshVAO(const Heron::MeshComponent& mesh);
     void GeneratePrimitiveMeshes();
     bool ApplyTerrainBrush(int mouseX, int mouseY);
     void RenderEntities();
+    void DrawColliderWireframe();
     void DrawGizmo();
     void ShowContextMenu(const QPoint& pos);
 
     // Math Helpers
     void ScreenToWorldRay(int mouseX, int mouseY, glm::vec3& outOrigin, glm::vec3& outDir);
+    float GetGizmoScale(const glm::vec3& objPos) const;
+    int HitTestGizmo(int mouseX, int mouseY, glm::vec3& outStartPoint);
+    bool RayAABBIntersection(const glm::vec3& origin, const glm::vec3& dir, const glm::vec3& boxMin, const glm::vec3& boxMax, float& outT);
+    Heron::Entity PickEntityAt(int mouseX, int mouseY);
     float RayLineDistance(const glm::vec3& rayOrigin, const glm::vec3& rayDir, const glm::vec3& lineOrigin, const glm::vec3& lineDir, float& tLine);
     bool RayPlaneIntersection(const glm::vec3& rayOrigin, const glm::vec3& rayDir, const glm::vec3& planeOrigin, const glm::vec3& planeNormal, float& t);
     float SnapToIncrement(float value, float increment);
@@ -88,10 +108,11 @@ private:
     bool m_RightClickDragged = false;
     SceneState m_SceneState = SceneState::Edit;
     ViewMode m_ViewMode = ViewMode::Scene;
-    GizmoMode m_GizmoMode = GizmoMode::None;
+    GizmoMode m_GizmoMode = GizmoMode::Translate;
     
     // Gizmo state
     int m_ActiveGizmoAxis = -1; // -1: None, 0: X, 1: Y, 2: Z, 3: Uniform Scale
+    int m_HoveredGizmoAxis = -1;
     bool m_GizmoDragging = false;
     glm::vec3 m_DragStartPoint;
     glm::vec3 m_DragStartEntityPos;
@@ -124,11 +145,21 @@ private:
     Heron::Ref<Heron::Shader> m_GizmoShader;
     Heron::Ref<Heron::VertexArray> m_GizmoLineVAO;
     Heron::Ref<Heron::VertexArray> m_GizmoCircleVAO;
+    Heron::Ref<Heron::VertexArray> m_GizmoConeVAO;
+    Heron::Ref<Heron::VertexArray> m_GizmoCubeVAO;
+    Heron::Ref<Heron::VertexArray> m_ColliderBoxVAO;
 
     // Mesh rendering
     Heron::Ref<Heron::Shader> m_MeshShader;
     Heron::Ref<Heron::Shader> m_TerrainShader;
     Heron::Ref<Heron::Shader> m_GrassShader;
+    Heron::Ref<Heron::Shader> m_ShadowShader;
+    Heron::Ref<Heron::Shader> m_ParticleShader;
+    Heron::Ref<Heron::VertexArray> m_ParticleQuadVAO;
+    uint32_t m_ShadowFBO = 0;
+    uint32_t m_ShadowDepthTex = 0;
+    glm::mat4 m_LastLightSpaceMatrix = glm::mat4(1.0f);
+    bool m_ShadowPassActive = false;
     float m_ElapsedTime = 0.0f;
     std::unordered_map<int, Heron::Ref<Heron::VertexArray>> m_PrimitiveMeshes;
     std::unordered_map<std::string, Heron::Ref<Heron::VertexArray>> m_CustomMeshes;

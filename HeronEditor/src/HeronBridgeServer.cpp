@@ -233,11 +233,16 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
                 }
                 if (ent.HasComponent<Heron::RigidBody3DComponent>()) comps.append("RigidBody3D");
                 if (ent.HasComponent<Heron::BoxCollider3DComponent>()) comps.append("BoxCollider3D");
+                if (ent.HasComponent<Heron::SphereCollider3DComponent>()) comps.append("SphereCollider3D");
+                if (ent.HasComponent<Heron::CapsuleCollider3DComponent>()) comps.append("CapsuleCollider3D");
                 if (ent.HasComponent<Heron::CameraComponent>()) comps.append("Camera");
                 if (ent.HasComponent<Heron::LightComponent>()) comps.append("Light");
+                if (ent.HasComponent<Heron::EnvironmentComponent>()) comps.append("Environment");
+                if (ent.HasComponent<Heron::ParticleEmitterComponent>()) comps.append("ParticleEmitter");
                 if (ent.HasComponent<Heron::SkyboxComponent>()) comps.append("Skybox");
                 if (ent.HasComponent<Heron::AudioComponent>()) comps.append("Audio");
                 if (ent.HasComponent<Heron::TerrainComponent>()) comps.append("Terrain");
+                if (ent.HasComponent<Heron::UIWidgetComponent>()) comps.append("UIWidget");
                 if (ent.HasComponent<Heron::LuaScriptComponent>()) {
                     auto& lsc = ent.GetComponent<Heron::LuaScriptComponent>();
                     comps.append("Lua:" + QString::fromStdString(lsc.ScriptPath));
@@ -373,6 +378,26 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
                 bc.HalfSize[1] = s[1] * 0.5f;
                 bc.HalfSize[2] = s[2] * 0.5f;
             }
+            if (props.contains("isTrigger")) bc.IsTrigger = props.value("isTrigger").toBool(bc.IsTrigger);
+            if (props.contains("friction")) bc.Friction = (float)props.value("friction").toDouble(bc.Friction);
+            if (props.contains("restitution")) bc.Restitution = (float)props.value("restitution").toDouble(bc.Restitution);
+        } else if (comp == "SphereCollider3D") {
+            auto& sc = ent.HasComponent<Heron::SphereCollider3DComponent>()
+                ? ent.GetComponent<Heron::SphereCollider3DComponent>()
+                : ent.AddComponent<Heron::SphereCollider3DComponent>();
+            if (props.contains("radius")) sc.Radius = (float)props.value("radius").toDouble(sc.Radius);
+            if (props.contains("isTrigger")) sc.IsTrigger = props.value("isTrigger").toBool(sc.IsTrigger);
+            if (props.contains("friction")) sc.Friction = (float)props.value("friction").toDouble(sc.Friction);
+            if (props.contains("restitution")) sc.Restitution = (float)props.value("restitution").toDouble(sc.Restitution);
+        } else if (comp == "CapsuleCollider3D") {
+            auto& cc = ent.HasComponent<Heron::CapsuleCollider3DComponent>()
+                ? ent.GetComponent<Heron::CapsuleCollider3DComponent>()
+                : ent.AddComponent<Heron::CapsuleCollider3DComponent>();
+            if (props.contains("radius")) cc.Radius = (float)props.value("radius").toDouble(cc.Radius);
+            if (props.contains("height")) cc.Height = (float)props.value("height").toDouble(cc.Height);
+            if (props.contains("isTrigger")) cc.IsTrigger = props.value("isTrigger").toBool(cc.IsTrigger);
+            if (props.contains("friction")) cc.Friction = (float)props.value("friction").toDouble(cc.Friction);
+            if (props.contains("restitution")) cc.Restitution = (float)props.value("restitution").toDouble(cc.Restitution);
         } else if (comp == "Camera") {
             auto& cc = ent.HasComponent<Heron::CameraComponent>()
                 ? ent.GetComponent<Heron::CameraComponent>()
@@ -385,8 +410,47 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
             auto& lc = ent.HasComponent<Heron::LightComponent>()
                 ? ent.GetComponent<Heron::LightComponent>()
                 : ent.AddComponent<Heron::LightComponent>();
+            if (props.contains("type")) {
+                QString t = props.value("type").toString().trimmed().toLower();
+                lc.Type = (t == "point") ? Heron::LightType::Point : Heron::LightType::Directional;
+            }
             if (props.contains("intensity")) lc.Intensity = (float)props.value("intensity").toDouble(lc.Intensity);
+            if (props.contains("range")) lc.Range = (float)props.value("range").toDouble(lc.Range);
+            if (props.contains("castShadows")) lc.CastShadows = props.value("castShadows").toBool(lc.CastShadows);
             if (props.contains("color") && props["color"].isArray()) ReadVec3(props["color"].toArray(), lc.Color);
+        } else if (comp == "Environment") {
+            auto& env = ent.HasComponent<Heron::EnvironmentComponent>()
+                ? ent.GetComponent<Heron::EnvironmentComponent>()
+                : ent.AddComponent<Heron::EnvironmentComponent>();
+            if (props.contains("ambientColor") && props["ambientColor"].isArray()) ReadVec3(props["ambientColor"].toArray(), env.AmbientColor);
+            if (props.contains("ambientIntensity")) env.AmbientIntensity = (float)props.value("ambientIntensity").toDouble(env.AmbientIntensity);
+            if (props.contains("fogEnabled")) env.FogEnabled = props.value("fogEnabled").toBool(env.FogEnabled);
+            if (props.contains("fogColor") && props["fogColor"].isArray()) ReadVec3(props["fogColor"].toArray(), env.FogColor);
+            if (props.contains("fogDensity")) env.FogDensity = (float)props.value("fogDensity").toDouble(env.FogDensity);
+            if (props.contains("exposure")) env.Exposure = (float)props.value("exposure").toDouble(env.Exposure);
+        } else if (comp == "ParticleEmitter") {
+            auto& pe = ent.HasComponent<Heron::ParticleEmitterComponent>()
+                ? ent.GetComponent<Heron::ParticleEmitterComponent>()
+                : ent.AddComponent<Heron::ParticleEmitterComponent>();
+            if (props.contains("playing")) pe.Playing = props.value("playing").toBool(pe.Playing);
+            if (props.contains("loop")) pe.Loop = props.value("loop").toBool(pe.Loop);
+            if (props.contains("emitRate")) pe.EmitRate = (float)props.value("emitRate").toDouble(pe.EmitRate);
+            if (props.contains("maxParticles")) pe.MaxParticles = props.value("maxParticles").toInt(pe.MaxParticles);
+            if (props.contains("lifetime")) pe.Lifetime = (float)props.value("lifetime").toDouble(pe.Lifetime);
+            if (props.contains("startSize")) pe.StartSize = (float)props.value("startSize").toDouble(pe.StartSize);
+            if (props.contains("endSize")) pe.EndSize = (float)props.value("endSize").toDouble(pe.EndSize);
+            if (props.contains("gravity")) pe.Gravity = (float)props.value("gravity").toDouble(pe.Gravity);
+            if (props.contains("additive")) pe.Additive = props.value("additive").toBool(pe.Additive);
+            if (props.contains("velocity") && props["velocity"].isArray()) ReadVec3(props["velocity"].toArray(), pe.Velocity);
+            if (props.contains("spread") && props["spread"].isArray()) ReadVec3(props["spread"].toArray(), pe.VelocitySpread);
+            if (props.contains("startColor") && props["startColor"].isArray()) {
+                QJsonArray ca = props["startColor"].toArray();
+                for (int i = 0; i < 4 && i < ca.size(); ++i) pe.StartColor[i] = (float)ca[i].toDouble(pe.StartColor[i]);
+            }
+            if (props.contains("endColor") && props["endColor"].isArray()) {
+                QJsonArray ca = props["endColor"].toArray();
+                for (int i = 0; i < 4 && i < ca.size(); ++i) pe.EndColor[i] = (float)ca[i].toDouble(pe.EndColor[i]);
+            }
         } else if (comp == "NativeScript") {
             auto& nsc = ent.HasComponent<Heron::NativeScriptComponent>()
                 ? ent.GetComponent<Heron::NativeScriptComponent>()
@@ -434,6 +498,43 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
             if (props.contains("resolution")) tc.Resolution = props.value("resolution").toInt(tc.Resolution);
             if (props.contains("textureTiling")) tc.TextureTiling = (float)props.value("textureTiling").toDouble(tc.TextureTiling);
             tc.Mesh = nullptr;
+        } else if (comp == "UIWidget") {
+            auto& ui = ent.HasComponent<Heron::UIWidgetComponent>()
+                ? ent.GetComponent<Heron::UIWidgetComponent>()
+                : ent.AddComponent<Heron::UIWidgetComponent>();
+            if (props.contains("type")) {
+                if (props["type"].isString()) {
+                    QString t = props.value("type").toString().trimmed().toLower();
+                    if (t == "panel") ui.Type = Heron::UIWidgetType::Panel;
+                    else if (t == "progressbar" || t == "bar" || t == "progress_bar") ui.Type = Heron::UIWidgetType::ProgressBar;
+                    else if (t == "crosshair") ui.Type = Heron::UIWidgetType::Crosshair;
+                    else ui.Type = Heron::UIWidgetType::Text;
+                } else {
+                    ui.Type = (Heron::UIWidgetType)props.value("type").toInt((int)ui.Type);
+                }
+            }
+            if (props.contains("text")) ui.Text = props.value("text").toString().toStdString();
+            if (props.contains("position") && props["position"].isArray()) {
+                QJsonArray arr = props["position"].toArray();
+                if (arr.size() >= 2) {
+                    ui.Position[0] = (float)arr[0].toDouble(ui.Position[0]);
+                    ui.Position[1] = (float)arr[1].toDouble(ui.Position[1]);
+                }
+            }
+            if (props.contains("size") && props["size"].isArray()) {
+                QJsonArray arr = props["size"].toArray();
+                if (arr.size() >= 2) {
+                    ui.Size[0] = (float)arr[0].toDouble(ui.Size[0]);
+                    ui.Size[1] = (float)arr[1].toDouble(ui.Size[1]);
+                }
+            }
+            if (props.contains("fontSize")) ui.FontSize = (float)props.value("fontSize").toDouble(ui.FontSize);
+            if (props.contains("value")) ui.Value = (float)props.value("value").toDouble(ui.Value);
+            if (props.contains("visible")) ui.Visible = props.value("visible").toBool(ui.Visible);
+            if (props.contains("color") && props["color"].isArray()) {
+                QJsonArray ca = props["color"].toArray();
+                for (int i = 0; i < 4 && i < ca.size(); ++i) ui.Color[i] = (float)ca[i].toDouble(ui.Color[i]);
+            }
         } else {
             outStatusCode = 400;
             return QJsonObject{ {"ok", false}, {"error", "Unknown component: " + comp} };
@@ -500,6 +601,58 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
     if (method == "POST" && path == "/editor/compile") {
         m_Window->OnCompile();
         return QJsonObject{ {"ok", true} };
+    }
+
+    if (method == "POST" && path == "/prefab/save") {
+        Heron::Entity ent = FindEntityFromRequest(scene, body);
+        if (!ent) {
+            outStatusCode = 404;
+            return QJsonObject{ {"ok", false}, {"error", "Entity not found"} };
+        }
+        QString defaultName = ent.HasComponent<Heron::TagComponent>()
+            ? QString::fromStdString(ent.GetComponent<Heron::TagComponent>().Tag)
+            : "Prefab";
+        QString filePath = body.value("path").toString("assets/prefabs/" + defaultName + ".heronprefab");
+        Heron::SceneSerializer serializer(m_Window->m_Viewport->GetSceneRef());
+        bool ok = serializer.SerializePrefab(ent, filePath.toStdString());
+        if (!ok) {
+            outStatusCode = 500;
+            return QJsonObject{ {"ok", false}, {"error", "Failed to save prefab"} };
+        }
+        if (m_Window->m_ContentBrowser) m_Window->m_ContentBrowser->Refresh();
+        return QJsonObject{ {"ok", true}, {"path", filePath} };
+    }
+
+    if (method == "POST" && path == "/prefab/instantiate") {
+        if (!scene) {
+            outStatusCode = 400;
+            return QJsonObject{ {"ok", false}, {"error", "No active scene"} };
+        }
+        QString filePath = body.value("path").toString();
+        if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
+            outStatusCode = 404;
+            return QJsonObject{ {"ok", false}, {"error", "Prefab file not found"} };
+        }
+        bool hasPos = body.contains("position") && body["position"].isArray();
+        float pos[3] = { 0, 0, 0 };
+        if (hasPos) ReadVec3(body["position"].toArray(), pos);
+
+        Heron::SceneSerializer serializer(m_Window->m_Viewport->GetSceneRef());
+        Heron::Entity spawned = serializer.InstantiatePrefab(filePath.toStdString(), pos[0], pos[1], pos[2], hasPos);
+        if (!spawned) {
+            outStatusCode = 500;
+            return QJsonObject{ {"ok", false}, {"error", "Failed to instantiate prefab"} };
+        }
+        m_Window->m_HierarchyPanel->UpdateHierarchy();
+        m_Window->m_HierarchyPanel->SelectEntity(spawned);
+        m_Window->m_Viewport->SetSelectedEntity(spawned);
+        m_Window->m_PropertiesPanel->SetEntity(spawned);
+        m_Window->m_Viewport->update();
+
+        QString tag = spawned.HasComponent<Heron::TagComponent>()
+            ? QString::fromStdString(spawned.GetComponent<Heron::TagComponent>().Tag)
+            : "";
+        return QJsonObject{ {"ok", true}, {"id", (int)(uint32_t)(entt::entity)spawned}, {"name", tag} };
     }
 
     outStatusCode = 404;

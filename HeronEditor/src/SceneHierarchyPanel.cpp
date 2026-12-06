@@ -1,11 +1,14 @@
 #include "SceneHierarchyPanel.h"
 #include "EditorStyle.h"
 #include <Heron/Scene/Components.h>
+#include <Heron/Scene/SceneSerializer.h>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QAction>
 #include <QDropEvent>
+#include <QFileDialog>
+#include <QDir>
 
 class HierarchyTreeWidget : public QTreeWidget {
 public:
@@ -138,10 +141,29 @@ SceneHierarchyPanel::SceneHierarchyPanel(QWidget* parent)
         ent.AddComponent<Heron::CameraComponent>();
         UpdateHierarchy();
     });
+    connect(createMenu->addAction("Directional Sun"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("Directional Sun");
+        auto& tr = ent.GetComponent<Heron::TransformComponent>();
+        tr.Rotation[0] = glm::radians(-45.0f);
+        tr.Rotation[1] = glm::radians(35.0f);
+        auto& lc = ent.AddComponent<Heron::LightComponent>();
+        lc.Type = Heron::LightType::Directional;
+        lc.CastShadows = true;
+        UpdateHierarchy();
+    });
     connect(createMenu->addAction("Point Light"), &QAction::triggered, this, [this]() {
         if (!m_Context) return;
         auto ent = m_Context->CreateEntity("Point Light");
-        ent.AddComponent<Heron::LightComponent>();
+        auto& lc = ent.AddComponent<Heron::LightComponent>();
+        lc.Type = Heron::LightType::Point;
+        UpdateHierarchy();
+    });
+    connect(createMenu->addAction("Environment & Fog"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("Environment");
+        auto& env = ent.AddComponent<Heron::EnvironmentComponent>();
+        env.FogEnabled = true;
         UpdateHierarchy();
     });
     connect(createMenu->addAction("Terrain"), &QAction::triggered, this, [this]() {
@@ -158,6 +180,18 @@ SceneHierarchyPanel::SceneHierarchyPanel(QWidget* parent)
         if (!m_Context) return;
         auto ent = m_Context->CreateEntity("AudioSource");
         ent.AddComponent<Heron::AudioComponent>();
+        UpdateHierarchy();
+    });
+    connect(createMenu->addAction("UI Widget"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("UI Widget");
+        ent.AddComponent<Heron::UIWidgetComponent>();
+        UpdateHierarchy();
+    });
+    connect(createMenu->addAction("Particle Emitter"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("Particles");
+        ent.AddComponent<Heron::ParticleEmitterComponent>();
         UpdateHierarchy();
     });
     m_AddBtn->setMenu(createMenu);
@@ -294,6 +328,28 @@ void SceneHierarchyPanel::OnSelectionChanged()
     emit EntitySelected(m_SelectionContext);
 }
 
+void SceneHierarchyPanel::SelectEntity(Heron::Entity entity)
+{
+    m_SelectionContext = entity;
+    m_TreeWidget->blockSignals(true);
+    m_TreeWidget->clearSelection();
+
+    if (entity) {
+        uint32_t targetId = (uint32_t)(entt::entity)entity;
+        QTreeWidgetItemIterator it(m_TreeWidget);
+        while (*it) {
+            if ((*it)->data(0, Qt::UserRole).toUInt() == targetId) {
+                (*it)->setSelected(true);
+                m_TreeWidget->scrollToItem(*it);
+                break;
+            }
+            ++it;
+        }
+    }
+
+    m_TreeWidget->blockSignals(false);
+}
+
 void SceneHierarchyPanel::ShowContextMenu(const QPoint& pos)
 {
     if (!m_Context) return;
@@ -326,6 +382,20 @@ void SceneHierarchyPanel::ShowContextMenu(const QPoint& pos)
         UpdateHierarchy();
     });
 
+    QAction* createUIWidgetAction = menu->addAction("Create UI Widget");
+    connect(createUIWidgetAction, &QAction::triggered, this, [this]() {
+        auto ent = m_Context->CreateEntity("UI Widget");
+        ent.AddComponent<Heron::UIWidgetComponent>();
+        UpdateHierarchy();
+    });
+
+    QAction* createParticlesAction = menu->addAction("Create Particle Emitter");
+    connect(createParticlesAction, &QAction::triggered, this, [this]() {
+        auto ent = m_Context->CreateEntity("Particles");
+        ent.AddComponent<Heron::ParticleEmitterComponent>();
+        UpdateHierarchy();
+    });
+
     if (item) {
         menu->addSeparator();
 
@@ -349,6 +419,24 @@ void SceneHierarchyPanel::ShowContextMenu(const QPoint& pos)
             }
             m_SelectionContext = entity;
             emit EntitySelected(m_SelectionContext);
+        });
+
+        QAction* savePrefabAction = menu->addAction("Save as Prefab...");
+        connect(savePrefabAction, &QAction::triggered, this, [this, item]() {
+            entt::entity entityID = (entt::entity)item->data(0, Qt::UserRole).toUInt();
+            Heron::Entity entity{ entityID, m_Context };
+            if (!entity) return;
+
+            QDir::current().mkpath("assets/prefabs");
+            QString defaultName = entity.HasComponent<Heron::TagComponent>()
+                ? QString::fromStdString(entity.GetComponent<Heron::TagComponent>().Tag)
+                : "Prefab";
+            QString defaultPath = QDir::current().filePath("assets/prefabs/" + defaultName + ".heronprefab");
+            QString filePath = QFileDialog::getSaveFileName(this, "Save Prefab", defaultPath, "Heron Prefabs (*.heronprefab)");
+            if (!filePath.isEmpty()) {
+                Heron::SceneSerializer serializer(m_Context);
+                serializer.SerializePrefab(entity, filePath.toStdString());
+            }
         });
 
         menu->addSeparator();

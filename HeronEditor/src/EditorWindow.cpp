@@ -1,7 +1,9 @@
 #include "EditorWindow.h"
 #include "EditorStyle.h"
+#include "EditorUndo.h"
 #include "HeronBridgeServer.h"
 #include "ViewportWidget.h"
+#include <QUndoStack>
 #include <Heron/Scene/Components.h>
 #include <QLabel>
 #include <QTreeView>
@@ -76,6 +78,7 @@ EditorWindow::EditorWindow(QWidget *parent)
     });
 
     SetupDocking();
+    m_UndoStack = new QUndoStack(this);
     CreateMenuBar();
     CreateToolBar();
     CreateStatusBar();
@@ -85,6 +88,48 @@ EditorWindow::EditorWindow(QWidget *parent)
     m_HierarchyPanel->SetContext(m_Viewport->GetScene());
     connect(m_Viewport, &ViewportWidget::EntitySpawned, m_HierarchyPanel, &SceneHierarchyPanel::UpdateHierarchy);
     connect(m_Viewport, &ViewportWidget::SceneChanged, m_HierarchyPanel, &SceneHierarchyPanel::SetContext);
+
+    connect(m_Viewport, &ViewportWidget::EntitySelected, m_HierarchyPanel, &SceneHierarchyPanel::SelectEntity);
+    connect(m_Viewport, &ViewportWidget::EntitySelected, m_PropertiesPanel, &PropertiesPanel::SetEntity);
+    connect(m_Viewport, &ViewportWidget::EntitySelected, this, [this](Heron::Entity entity) {
+        if (!m_SelectionStatusLabel) return;
+        if (entity && entity.HasComponent<Heron::TagComponent>()) {
+            m_SelectionStatusLabel->setText(QString("Selected: %1").arg(QString::fromStdString(entity.GetComponent<Heron::TagComponent>().Tag)));
+        } else {
+            m_SelectionStatusLabel->setText("No Selection");
+        }
+    });
+
+    connect(m_Viewport, &ViewportWidget::TransformCommitted, this,
+            [this](Heron::Entity entity,
+                   glm::vec3 oldPos, glm::vec3 oldRot, glm::vec3 oldScale,
+                   glm::vec3 newPos, glm::vec3 newRot, glm::vec3 newScale) {
+        if (!m_UndoStack || !entity) return;
+        m_UndoStack->push(new TransformUndoCommand(
+            m_Viewport->GetScene(), (entt::entity)entity,
+            oldPos, oldRot, oldScale,
+            newPos, newRot, newScale,
+            [this]() {
+                m_PropertiesPanel->UpdateValues();
+                m_Viewport->update();
+            }
+        ));
+    });
+
+    connect(m_Viewport, &ViewportWidget::SceneFileDropped, this, [this](const QString& filepath) {
+        if (m_Viewport->GetSceneState() == ViewportWidget::SceneState::Play) {
+            m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
+            UpdatePlayStateUI(false);
+        }
+        OnNewScene();
+        Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
+        serializer.Deserialize(filepath.toStdString());
+        m_CurrentScenePath = filepath;
+        m_HierarchyPanel->SetContext(m_Viewport->GetScene());
+        m_PropertiesPanel->SetEntity({});
+        UpdateWindowTitle();
+        statusBar()->showMessage(QString("Opened %1").arg(QFileInfo(filepath).fileName()), 4000);
+    });
 
     m_BridgeServer = new HeronBridgeServer(this, this);
     m_BridgeServer->Start(45123);
@@ -173,23 +218,38 @@ void EditorWindow::CreateFileExplorerPanel()
     m_ContentBrowserDock = new QDockWidget("Content Browser", this);
     m_ContentBrowserDock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
 
-    m_FileModel = new QFileSystemModel(this);
-    QString currentPath = QDir::currentPath();
-    m_FileModel->setRootPath(currentPath);
+    m_ContentBrowser = new ContentBrowserPanel(m_ContentBrowserDock);
+    m_ContentBrowserDock->setWidget(m_ContentBrowser);
 
-    m_FileTree = new QTreeView(m_ContentBrowserDock);
-    m_FileTree->setModel(m_FileModel);
-    m_FileTree->setRootIndex(m_FileModel->index(currentPath));
-    m_FileTree->setColumnWidth(0, 280);
-    m_FileTree->setAnimated(true);
-    m_FileTree->setIndentation(16);
-    m_FileTree->setUniformRowHeights(true);
-    m_FileTree->hideColumn(1);
-    m_FileTree->hideColumn(2);
-    m_FileTree->hideColumn(3);
-    m_FileTree->setHeaderHidden(true);
+    connect(m_ContentBrowser, &ContentBrowserPanel::SceneActivated, this, [this](const QString& filepath) {
+        if (m_Viewport->GetSceneState() == ViewportWidget::SceneState::Play) {
+            m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
+            UpdatePlayStateUI(false);
+        }
+        OnNewScene();
+        Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
+        serializer.Deserialize(filepath.toStdString());
+        m_CurrentScenePath = filepath;
+        m_HierarchyPanel->SetContext(m_Viewport->GetScene());
+        m_PropertiesPanel->SetEntity({});
+        UpdateWindowTitle();
+        statusBar()->showMessage(QString("Opened %1").arg(QFileInfo(filepath).fileName()), 4000);
+    });
 
-    m_ContentBrowserDock->setWidget(m_FileTree);
+    connect(m_ContentBrowser, &ContentBrowserPanel::PrefabActivated, this, [this](const QString& filepath) {
+        auto scene = m_Viewport->GetSceneRef();
+        if (!scene) return;
+        Heron::SceneSerializer serializer(scene);
+        Heron::Entity spawned = serializer.InstantiatePrefab(filepath.toStdString());
+        if (spawned) {
+            m_HierarchyPanel->UpdateHierarchy();
+            m_HierarchyPanel->SelectEntity(spawned);
+            m_Viewport->SetSelectedEntity(spawned);
+            m_PropertiesPanel->SetEntity(spawned);
+            m_Viewport->update();
+            statusBar()->showMessage(QString("Spawned prefab %1").arg(QFileInfo(filepath).fileName()), 3500);
+        }
+    });
 
     addDockWidget(Qt::BottomDockWidgetArea, m_ContentBrowserDock);
 }
@@ -236,12 +296,12 @@ void EditorWindow::CreateMenuBar()
 
     // Edit Menu
     QMenu* editMenu = menuBar->addMenu("&Edit");
-    QAction* undoAction = editMenu->addAction("&Undo");
+    QAction* undoAction = m_UndoStack->createUndoAction(this, "&Undo");
     undoAction->setShortcut(QKeySequence::Undo);
-    undoAction->setEnabled(false);
-    QAction* redoAction = editMenu->addAction("&Redo");
+    QAction* redoAction = m_UndoStack->createRedoAction(this, "&Redo");
     redoAction->setShortcut(QKeySequence::Redo);
-    redoAction->setEnabled(false);
+    editMenu->addAction(undoAction);
+    editMenu->addAction(redoAction);
 
     // View Menu
     QMenu* viewMenu = menuBar->addMenu("&View");
@@ -300,13 +360,14 @@ void EditorWindow::CreateToolBar()
 
     m_ActionMove = new QAction(EditorStyle::Icons::Move(), "Move", this);
     m_ActionMove->setCheckable(true);
-    m_ActionMove->setToolTip("Translate Gizmo");
+    m_ActionMove->setChecked(true);
+    m_ActionMove->setToolTip("Translate Gizmo (W)");
     m_ActionRotate = new QAction(EditorStyle::Icons::Rotate(), "Rotate", this);
     m_ActionRotate->setCheckable(true);
-    m_ActionRotate->setToolTip("Rotate Gizmo");
+    m_ActionRotate->setToolTip("Rotate Gizmo (E)");
     m_ActionScale = new QAction(EditorStyle::Icons::Scale(), "Scale", this);
     m_ActionScale->setCheckable(true);
-    m_ActionScale->setToolTip("Scale Gizmo");
+    m_ActionScale->setToolTip("Scale Gizmo (R)");
 
     m_ToolBar->addAction(m_ActionMove);
     m_ToolBar->addAction(m_ActionRotate);
@@ -342,6 +403,12 @@ void EditorWindow::CreateToolBar()
     connect(m_ActionMove, &QAction::triggered, this, &EditorWindow::OnToggleMoveGizmo);
     connect(m_ActionRotate, &QAction::triggered, this, &EditorWindow::OnToggleRotateGizmo);
     connect(m_ActionScale, &QAction::triggered, this, &EditorWindow::OnToggleScaleGizmo);
+
+    connect(m_Viewport, &ViewportWidget::GizmoModeChanged, this, [this](ViewportWidget::GizmoMode mode) {
+        m_ActionMove->setChecked(mode == ViewportWidget::GizmoMode::Translate);
+        m_ActionRotate->setChecked(mode == ViewportWidget::GizmoMode::Rotate);
+        m_ActionScale->setChecked(mode == ViewportWidget::GizmoMode::Scale);
+    });
 }
 
 void EditorWindow::CreateStatusBar()
@@ -447,8 +514,7 @@ void EditorWindow::OnNewProject()
 
     // Step 4: Update Content Browser
     QString projectPath = dir.absolutePath();
-    m_FileModel->setRootPath(projectPath);
-    m_FileTree->setRootIndex(m_FileModel->index(projectPath));
+    if (m_ContentBrowser) m_ContentBrowser->SetRootPath(projectPath);
 
     // Step 5: Automatically create essentials/main.heron
     OnNewScene();
@@ -462,8 +528,7 @@ void EditorWindow::OnOpenProject()
     if (projectDir.isEmpty())
         return;
 
-    m_FileModel->setRootPath(projectDir);
-    m_FileTree->setRootIndex(m_FileModel->index(projectDir));
+    if (m_ContentBrowser) m_ContentBrowser->SetRootPath(projectDir);
 
     // Look for essentials/main.heron and load it automatically
     QString mainScenePath = projectDir + "/essentials/main.heron";
@@ -484,6 +549,7 @@ void EditorWindow::OnNewScene()
         m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
         UpdatePlayStateUI(false);
     }
+    if (m_UndoStack) m_UndoStack->clear();
         
     auto newScene = Heron::CreateRef<Heron::Scene>();
     m_Viewport->SetScene(newScene);

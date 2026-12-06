@@ -11,6 +11,7 @@ add_executable(HeronEditor
     src/main.cpp
     src/EditorStyle.h
     src/EditorStyle.cpp
+    src/EditorUndo.h
     src/HeronBridgeServer.h
     src/HeronBridgeServer.cpp
     src/EditorWindow.h
@@ -23,6 +24,8 @@ add_executable(HeronEditor
     src/PropertiesPanel.cpp
     src/TerrainEditorPanel.h
     src/TerrainEditorPanel.cpp
+    src/ContentBrowserPanel.h
+    src/ContentBrowserPanel.cpp
 )
 
 target_link_libraries(HeronEditor PRIVATE
@@ -35,6 +38,9 @@ target_link_libraries(HeronEditor PRIVATE
 )
 
 target_compile_options(HeronEditor PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/Zc:__cplusplus /utf-8>)
+if(MINGW)
+    target_compile_options(HeronEditor PRIVATE -Wa,-mbig-obj)
+endif()
 target_include_directories(HeronEditor PRIVATE 
     ../Heron/vendor/glad/include
     ../Heron/vendor/tinyobjloader

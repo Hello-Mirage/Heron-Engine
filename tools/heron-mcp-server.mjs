@@ -137,7 +137,7 @@ const TOOLS = [
   },
   {
     name: "heron_add_or_update_component",
-    description: "Add or update a component on an entity (RigidBody3D, BoxCollider3D, Camera, Light, NativeScript, Skybox, Audio, Terrain).",
+    description: "Add or update a component on an entity (RigidBody3D, BoxCollider3D, SphereCollider3D, CapsuleCollider3D, Camera, Light, Environment, ParticleEmitter, NativeScript, Skybox, Audio, Terrain, UIWidget).",
     inputSchema: {
       type: "object",
       properties: {
@@ -145,11 +145,11 @@ const TOOLS = [
         id: { type: "number", description: "Target entity numeric ID" },
         component: {
           type: "string",
-          enum: ["RigidBody3D", "BoxCollider3D", "Camera", "Light", "NativeScript", "LuaScript", "Skybox", "Audio", "Terrain"],
+          enum: ["RigidBody3D", "BoxCollider3D", "SphereCollider3D", "CapsuleCollider3D", "Camera", "Light", "Environment", "ParticleEmitter", "NativeScript", "LuaScript", "Skybox", "Audio", "Terrain", "UIWidget"],
         },
         properties: {
           type: "object",
-          description: "Component-specific fields (e.g. scriptName, type, fixedRotation, size, primary, fov, intensity, color, play, loop, shuffle, paths, size, heightScale, resolution)",
+          description: "Component-specific fields (e.g. scriptName, type, fixedRotation, size, radius, height, isTrigger, friction, restitution, primary, fov, intensity, range, castShadows, color, ambientColor, ambientIntensity, fogEnabled, fogColor, fogDensity, exposure, play, loop, shuffle, paths, heightScale, resolution, text, position, fontSize, value, visible)",
         },
       },
       required: ["component"],
@@ -207,6 +207,30 @@ const TOOLS = [
     description: "Compile GameProject C++ scripts and hot-reload GameProject.dll inside HeronEditor.",
     inputSchema: { type: "object", properties: {} },
   },
+  {
+    name: "heron_save_prefab",
+    description: "Save an entity (and its children) as a .heronprefab asset.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Entity name" },
+        id: { type: "number", description: "Entity numeric ID" },
+        path: { type: "string", description: "Output .heronprefab path (default assets/prefabs/<name>.heronprefab)" },
+      },
+    },
+  },
+  {
+    name: "heron_instantiate_prefab",
+    description: "Instantiate a .heronprefab file into the active scene.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Path to the .heronprefab file" },
+        position: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+      },
+      required: ["path"],
+    },
+  },
 ];
 
 async function handleToolCall(name, args = {}) {
@@ -251,6 +275,10 @@ async function handleToolCall(name, args = {}) {
       return await callBridge("POST", "/editor/view", args);
     case "heron_compile_scripts":
       return await callBridge("POST", "/editor/compile", {});
+    case "heron_save_prefab":
+      return await callBridge("POST", "/prefab/save", args);
+    case "heron_instantiate_prefab":
+      return await callBridge("POST", "/prefab/instantiate", args);
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

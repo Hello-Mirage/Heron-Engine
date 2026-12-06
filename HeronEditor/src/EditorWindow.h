@@ -7,11 +7,11 @@
 #include "PropertiesPanel.h"
 #include "ViewportWidget.h"
 #include "TerrainEditorPanel.h"
+#include "ContentBrowserPanel.h"
 
-class QFileSystemModel;
-class QTreeView;
 class QTabBar;
 class QLabel;
+class QUndoStack;
 class HeronBridgeServer;
 
 class EditorWindow : public QMainWindow
@@ -72,10 +72,10 @@ private:
     QAction* m_ActionRotate;
     QAction* m_ActionScale;
 
-    QFileSystemModel* m_FileModel;
-    QTreeView* m_FileTree;
+    ContentBrowserPanel* m_ContentBrowser = nullptr;
 
     QString m_CurrentScenePath;
     void* m_GameDLLModule = nullptr;
+    QUndoStack* m_UndoStack = nullptr;
     HeronBridgeServer* m_BridgeServer = nullptr;
 };

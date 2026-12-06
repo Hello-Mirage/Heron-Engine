@@ -11,6 +11,7 @@ namespace Heron {
     class TerrainGenerator {
     public:
         // Terrain Mesh Generation
+        static void EnsureHeightData(Heron::TerrainComponent& component);
         static Heron::Ref<Heron::VertexArray> GenerateTerrain(Heron::TerrainComponent& component);
 
         // Editing Operations

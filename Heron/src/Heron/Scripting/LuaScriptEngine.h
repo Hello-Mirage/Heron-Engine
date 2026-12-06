@@ -11,6 +11,7 @@ namespace Heron {
         static void InitEntity(Entity entity);
         static void UpdateEntity(Entity entity, float deltaTime);
         static void DestroyEntity(Entity entity);
+        static void DispatchCollisionEvent(Entity entity, const char* callbackName, Entity other);
     };
 
 }

@@ -60,10 +60,36 @@ namespace Heron {
 
 	struct BoxCollider3DComponent {
 		float HalfSize[3] = { 0.5f, 0.5f, 0.5f };
+		bool IsTrigger = false;
+		float Friction = 0.5f;
+		float Restitution = 0.0f;
 		b3BodyId RuntimeBody = b3_nullBodyId;
 
 		BoxCollider3DComponent() = default;
 		BoxCollider3DComponent(const BoxCollider3DComponent&) = default;
+	};
+
+	struct SphereCollider3DComponent {
+		float Radius = 0.5f;
+		bool IsTrigger = false;
+		float Friction = 0.5f;
+		float Restitution = 0.0f;
+		b3BodyId RuntimeBody = b3_nullBodyId;
+
+		SphereCollider3DComponent() = default;
+		SphereCollider3DComponent(const SphereCollider3DComponent&) = default;
+	};
+
+	struct CapsuleCollider3DComponent {
+		float Radius = 0.4f;
+		float Height = 1.8f;
+		bool IsTrigger = false;
+		float Friction = 0.5f;
+		float Restitution = 0.0f;
+		b3BodyId RuntimeBody = b3_nullBodyId;
+
+		CapsuleCollider3DComponent() = default;
+		CapsuleCollider3DComponent(const CapsuleCollider3DComponent&) = default;
 	};
 
 	struct CameraComponent {
@@ -76,12 +102,63 @@ namespace Heron {
 		CameraComponent(const CameraComponent&) = default;
 	};
 
+	enum class LightType {
+		Directional = 0,
+		Point
+	};
+
 	struct LightComponent {
-		float Color[3] = { 1.0f, 1.0f, 1.0f };
+		LightType Type = LightType::Directional;
+		float Color[3] = { 1.0f, 0.98f, 0.94f };
 		float Intensity = 1.0f;
+		float Range = 20.0f;
+		bool CastShadows = true;
 
 		LightComponent() = default;
 		LightComponent(const LightComponent&) = default;
+	};
+
+	struct EnvironmentComponent {
+		float AmbientColor[3] = { 0.28f, 0.34f, 0.44f };
+		float AmbientIntensity = 0.35f;
+		bool FogEnabled = false;
+		float FogColor[3] = { 0.52f, 0.64f, 0.78f };
+		float FogDensity = 0.012f;
+		float Exposure = 1.0f;
+
+		EnvironmentComponent() = default;
+		EnvironmentComponent(const EnvironmentComponent&) = default;
+	};
+
+	struct Particle {
+		float Position[3] = { 0.0f, 0.0f, 0.0f };
+		float Velocity[3] = { 0.0f, 1.0f, 0.0f };
+		float LifeRemaining = 0.0f;
+		float Lifetime = 1.0f;
+	};
+
+	struct ParticleEmitterComponent {
+		bool Playing = true;
+		bool Loop = true;
+		float EmitRate = 25.0f;
+		int MaxParticles = 300;
+		float Lifetime = 1.4f;
+		float StartSize = 0.35f;
+		float EndSize = 0.05f;
+		float Velocity[3] = { 0.0f, 2.5f, 0.0f };
+		float VelocitySpread[3] = { 0.8f, 0.5f, 0.8f };
+		float Gravity = -1.5f;
+		float StartColor[4] = { 1.0f, 0.65f, 0.15f, 0.95f };
+		float EndColor[4]   = { 0.85f, 0.15f, 0.05f, 0.0f };
+		bool Additive = true;
+
+		// Runtime state (not serialized)
+		float EmitAccumulator = 0.0f;
+		int PendingBurst = 0;
+		std::vector<Particle> Particles;
+
+		ParticleEmitterComponent() = default;
+		ParticleEmitterComponent(const ParticleEmitterComponent&) = default;
 	};
 
 	enum class PrimitiveType {
@@ -156,6 +233,27 @@ namespace Heron {
 		LuaScriptComponent(const LuaScriptComponent& other)
 			: ScriptPath(other.ScriptPath), Enabled(other.Enabled),
 			  RuntimeState(nullptr), Initialized(false) {}
+	};
+
+	enum class UIWidgetType {
+		Text = 0,
+		Panel,
+		ProgressBar,
+		Crosshair
+	};
+
+	struct UIWidgetComponent {
+		UIWidgetType Type = UIWidgetType::Text;
+		std::string Text = "HUD Label";
+		float Position[2] = { 24.0f, 24.0f };
+		float Size[2] = { 220.0f, 28.0f };
+		float FontSize = 20.0f;
+		float Value = 1.0f;
+		float Color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		bool Visible = true;
+
+		UIWidgetComponent() = default;
+		UIWidgetComponent(const UIWidgetComponent&) = default;
 	};
 
 	struct GrassBlade {
