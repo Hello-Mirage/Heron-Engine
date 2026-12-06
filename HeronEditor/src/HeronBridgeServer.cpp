@@ -238,6 +238,10 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
                 if (ent.HasComponent<Heron::SkyboxComponent>()) comps.append("Skybox");
                 if (ent.HasComponent<Heron::AudioComponent>()) comps.append("Audio");
                 if (ent.HasComponent<Heron::TerrainComponent>()) comps.append("Terrain");
+                if (ent.HasComponent<Heron::LuaScriptComponent>()) {
+                    auto& lsc = ent.GetComponent<Heron::LuaScriptComponent>();
+                    comps.append("Lua:" + QString::fromStdString(lsc.ScriptPath));
+                }
                 if (ent.HasComponent<Heron::NativeScriptComponent>()) {
                     auto& nsc = ent.GetComponent<Heron::NativeScriptComponent>();
                     comps.append("Script:" + QString::fromStdString(nsc.ScriptName));
@@ -406,10 +410,21 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
             if (props.contains("play")) ac.Play = props.value("play").toBool();
             if (props.contains("shuffle")) ac.Shuffle = props.value("shuffle").toBool();
             if (props.contains("loop")) ac.Loop = props.value("loop").toBool();
+            if (props.contains("volume")) ac.Volume = (float)props.value("volume").toDouble(ac.Volume);
+            if (props.contains("pitch")) ac.Pitch = (float)props.value("pitch").toDouble(ac.Pitch);
+            if (props.contains("spatial3D")) ac.Spatial3D = props.value("spatial3D").toBool();
+            if (props.contains("minDistance")) ac.MinDistance = (float)props.value("minDistance").toDouble(ac.MinDistance);
+            if (props.contains("maxDistance")) ac.MaxDistance = (float)props.value("maxDistance").toDouble(ac.MaxDistance);
             if (props.contains("paths") && props["paths"].isArray()) {
                 ac.AudioPaths.clear();
                 for (const auto& v : props["paths"].toArray()) ac.AudioPaths.push_back(v.toString().toStdString());
             }
+        } else if (comp == "LuaScript") {
+            auto& lsc = ent.HasComponent<Heron::LuaScriptComponent>()
+                ? ent.GetComponent<Heron::LuaScriptComponent>()
+                : ent.AddComponent<Heron::LuaScriptComponent>();
+            if (props.contains("scriptPath")) lsc.ScriptPath = props.value("scriptPath").toString().toStdString();
+            if (props.contains("enabled")) lsc.Enabled = props.value("enabled").toBool();
         } else if (comp == "Terrain") {
             auto& tc = ent.HasComponent<Heron::TerrainComponent>()
                 ? ent.GetComponent<Heron::TerrainComponent>()

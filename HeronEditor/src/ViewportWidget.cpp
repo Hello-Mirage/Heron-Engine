@@ -164,6 +164,165 @@ void ViewportWidget::CreateMeshShader()
 	}
 }
 
+void ViewportWidget::CreateTerrainShader()
+{
+    if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) return;
+
+    std::string vertSrc = R"(
+        #version 330 core
+        layout(location = 0) in vec3 a_Position;
+        layout(location = 1) in vec3 a_Normal;
+        layout(location = 2) in vec2 a_TexCoord;
+
+        uniform mat4 u_ViewProjection;
+        uniform mat4 u_Model;
+        uniform float u_TerrainSize;
+
+        out vec3 v_Normal;
+        out vec3 v_WorldPos;
+        out vec2 v_TexCoord;
+        out vec2 v_SplatUV;
+
+        void main() {
+            vec4 worldPos = u_Model * vec4(a_Position, 1.0);
+            v_WorldPos = worldPos.xyz;
+            v_Normal = mat3(transpose(inverse(u_Model))) * a_Normal;
+            v_TexCoord = a_TexCoord;
+            v_SplatUV = clamp(a_Position.xz / max(u_TerrainSize, 0.001), 0.0, 1.0);
+            gl_Position = u_ViewProjection * worldPos;
+        }
+    )";
+
+    std::string fragSrc = R"(
+        #version 330 core
+        in vec3 v_Normal;
+        in vec3 v_WorldPos;
+        in vec2 v_TexCoord;
+        in vec2 v_SplatUV;
+
+        uniform sampler2D u_Splatmap;
+        uniform sampler2D u_Layer0;
+        uniform sampler2D u_Layer1;
+        uniform sampler2D u_Layer2;
+        uniform sampler2D u_Layer3;
+
+        uniform int u_HasLayerTex0;
+        uniform int u_HasLayerTex1;
+        uniform int u_HasLayerTex2;
+        uniform int u_HasLayerTex3;
+
+        uniform vec3 u_LightDir;
+        uniform vec3 u_LightColor;
+        uniform float u_LightIntensity;
+        uniform bool u_HasLight;
+
+        layout(location = 0) out vec4 FragColor;
+
+        float hash21(vec2 p) {
+            p = fract(p * vec2(123.34, 456.21));
+            p += dot(p, p + 45.32);
+            return fract(p.x * p.y);
+        }
+
+        void main() {
+            vec4 splat = texture(u_Splatmap, v_SplatUV);
+            float wSum = splat.r + splat.g + splat.b + splat.a;
+            if (wSum > 0.001) splat /= wSum;
+            else splat = vec4(1.0, 0.0, 0.0, 0.0);
+
+            float micro = (hash21(floor(v_TexCoord * 8.0)) - 0.5) * 0.06;
+
+            vec3 c0 = (u_HasLayerTex0 != 0) ? texture(u_Layer0, v_TexCoord).rgb : (vec3(0.24, 0.44, 0.21) + micro);
+            vec3 c1 = (u_HasLayerTex1 != 0) ? texture(u_Layer1, v_TexCoord).rgb : (vec3(0.43, 0.31, 0.20) + micro);
+            vec3 c2 = (u_HasLayerTex2 != 0) ? texture(u_Layer2, v_TexCoord).rgb : (vec3(0.36, 0.38, 0.42) + micro);
+            vec3 c3 = (u_HasLayerTex3 != 0) ? texture(u_Layer3, v_TexCoord).rgb : (vec3(0.78, 0.74, 0.61) + micro);
+
+            vec3 albedo = c0 * splat.r + c1 * splat.g + c2 * splat.b + c3 * splat.a;
+
+            vec3 normal = normalize(v_Normal);
+            vec3 lighting;
+            if (u_HasLight) {
+                vec3 ambient = 0.22 * u_LightColor;
+                vec3 lightDirection = normalize(-u_LightDir);
+                float diff = max(dot(normal, lightDirection), 0.0);
+                lighting = ambient + diff * u_LightColor * u_LightIntensity;
+            } else {
+                vec3 lightDirection = normalize(vec3(0.4, 0.8, 0.3));
+                float diff = max(dot(normal, lightDirection), 0.0);
+                lighting = vec3(0.28 + diff * 0.72);
+            }
+
+            FragColor = vec4(albedo * lighting, 1.0);
+        }
+    )";
+
+    m_TerrainShader = Heron::Shader::Create(vertSrc, fragSrc);
+}
+
+void ViewportWidget::CreateGrassShader()
+{
+    if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) return;
+
+    std::string vertSrc = R"(
+        #version 330 core
+        layout(location = 0) in vec3 a_Position;
+        layout(location = 1) in vec3 a_Normal;
+        layout(location = 2) in vec2 a_TexCoord;
+
+        uniform mat4 u_ViewProjection;
+        uniform mat4 u_Model;
+        uniform float u_Time;
+
+        out vec2 v_TexCoord;
+        out float v_Tint;
+
+        void main() {
+            vec4 worldPos = u_Model * vec4(a_Position, 1.0);
+            float sway = sin(u_Time * 2.2 + worldPos.x * 0.7 + worldPos.z * 0.5) * 0.14 * a_TexCoord.y;
+            worldPos.x += sway;
+            worldPos.z += sway * 0.5;
+            v_TexCoord = a_TexCoord;
+            v_Tint = a_Normal.x;
+            gl_Position = u_ViewProjection * worldPos;
+        }
+    )";
+
+    std::string fragSrc = R"(
+        #version 330 core
+        in vec2 v_TexCoord;
+        in float v_Tint;
+
+        uniform sampler2D u_GrassTex;
+        uniform int u_HasGrassTex;
+
+        layout(location = 0) out vec4 FragColor;
+
+        void main() {
+            if (u_HasGrassTex != 0) {
+                vec4 tex = texture(u_GrassTex, v_TexCoord);
+                if (tex.a < 0.35) discard;
+                FragColor = vec4(tex.rgb * v_Tint, 1.0);
+            } else {
+                // Procedural multi-blade tuft alpha mask
+                float x = v_TexCoord.x;
+                float y = v_TexCoord.y;
+                float blade1 = 1.0 - smoothstep(0.0, (1.0 - y) * 0.18 + 0.01, abs(x - 0.25));
+                float blade2 = 1.0 - smoothstep(0.0, (1.0 - y) * 0.20 + 0.01, abs(x - 0.52));
+                float blade3 = 1.0 - smoothstep(0.0, (1.0 - y) * 0.17 + 0.01, abs(x - 0.78));
+                float alpha = max(blade1, max(blade2, blade3));
+                if (alpha < 0.35) discard;
+
+                vec3 rootCol = vec3(0.16, 0.34, 0.13);
+                vec3 tipCol  = vec3(0.42, 0.66, 0.24);
+                vec3 col = mix(rootCol, tipCol, y) * v_Tint;
+                FragColor = vec4(col, 1.0);
+            }
+        }
+    )";
+
+    m_GrassShader = Heron::Shader::Create(vertSrc, fragSrc);
+}
+
 void ViewportWidget::CreateSkyboxShader()
 {
     std::string vertSrc = R"(
@@ -705,6 +864,8 @@ void ViewportWidget::initializeGL()
 
     // ===== Mesh Shader + Primitives =====
     CreateMeshShader();
+    CreateTerrainShader();
+    CreateGrassShader();
     GeneratePrimitiveMeshes();
 }
 
@@ -972,11 +1133,44 @@ void ViewportWidget::paintGL()
 	// 1) Draw all spawned mesh entities (Opaque)
 	RenderEntities();
 
-    // 1.5) Draw Terrain entities
+    // 1.5) Draw Terrain entities & Grass
     if (m_ActiveScene) {
+        glm::mat4 terrainViewProj = m_Camera.GetViewProjection();
+        if (m_ViewMode == ViewMode::Game) {
+            auto cameraView = m_ActiveScene->GetRegistry().view<Heron::TransformComponent, Heron::CameraComponent>();
+            for (auto camEnt : cameraView) {
+                auto [camTr, camComp] = cameraView.get<Heron::TransformComponent, Heron::CameraComponent>(camEnt);
+                if (camComp.Primary) {
+                    float aspect = (height() > 0) ? ((float)width() / (float)height()) : 1.0f;
+                    glm::mat4 proj = glm::perspective(glm::radians(camComp.FOV), aspect, camComp.NearClip, camComp.FarClip);
+                    Heron::Entity ce{ camEnt, m_ActiveScene.get() };
+                    glm::vec3 sc, tr, sk; glm::quat rot; glm::vec4 persp;
+                    glm::decompose(ce.GetWorldTransform(), sc, rot, tr, sk, persp);
+                    glm::mat4 view = glm::inverse(glm::translate(glm::mat4(1.0f), tr) * glm::mat4_cast(rot));
+                    terrainViewProj = proj * view;
+                    break;
+                }
+            }
+        }
+
+        bool hasLight = false;
+        glm::vec3 lightDir(0.0f), lightColor(1.0f);
+        float lightIntensity = 1.0f;
+        auto lightView = m_ActiveScene->GetRegistry().view<Heron::TransformComponent, Heron::LightComponent>();
+        for (auto le : lightView) {
+            auto [lt, lc] = lightView.get<Heron::TransformComponent, Heron::LightComponent>(le);
+            glm::mat4 rotMat = glm::rotate(glm::mat4(1.0f), lt.Rotation[0], glm::vec3(1, 0, 0))
+                             * glm::rotate(glm::mat4(1.0f), lt.Rotation[1], glm::vec3(0, 1, 0))
+                             * glm::rotate(glm::mat4(1.0f), lt.Rotation[2], glm::vec3(0, 0, 1));
+            lightDir = glm::normalize(glm::vec3(rotMat * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
+            lightColor = glm::vec3(lc.Color[0], lc.Color[1], lc.Color[2]);
+            lightIntensity = lc.Intensity;
+            hasLight = true;
+            break;
+        }
+
         auto terrainView = m_ActiveScene->GetRegistry().view<Heron::TransformComponent, Heron::TerrainComponent>();
         for (auto entity : terrainView) {
-            auto& transform = terrainView.get<Heron::TransformComponent>(entity);
             auto& terrain = terrainView.get<Heron::TerrainComponent>(entity);
 
             if (!terrain.Mesh) {
@@ -987,31 +1181,96 @@ void ViewportWidget::paintGL()
                 Heron::Entity e{ entity, m_ActiveScene.get() };
                 glm::mat4 model = e.GetWorldTransform();
 
-                m_MeshShader->SetMat4("u_Model", model);
-                m_MeshShader->SetFloat4("u_Color", glm::vec4(1.0f)); // White base color
+                if (!isVulkan && m_TerrainShader) {
+                    Heron::TerrainGenerator::EnsureSplatmap(terrain);
+                    if (!terrain.SplatmapTexture) {
+                        terrain.SplatmapTexture = Heron::Texture2D::Create((uint32_t)terrain.SplatResolution, (uint32_t)terrain.SplatResolution);
+                        terrain.SplatmapDirty = true;
+                    }
+                    if (terrain.SplatmapDirty && !terrain.SplatmapData.empty()) {
+                        terrain.SplatmapTexture->SetData(terrain.SplatmapData.data(), (uint32_t)terrain.SplatmapData.size());
+                        terrain.SplatmapDirty = false;
+                    }
 
-                if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) {
+                    if (!terrain.LayerTextures[0] && terrain.LayerTexturePaths[0].empty() && !terrain.TexturePath.empty()) {
+                        terrain.LayerTexturePaths[0] = terrain.TexturePath;
+                    }
+                    for (int l = 0; l < 4; ++l) {
+                        if (!terrain.LayerTextures[l] && !terrain.LayerTexturePaths[l].empty()) {
+                            terrain.LayerTextures[l] = Heron::Texture2D::Create(terrain.LayerTexturePaths[l]);
+                        }
+                    }
+
+                    m_TerrainShader->Bind();
+                    m_TerrainShader->SetMat4("u_ViewProjection", terrainViewProj);
+                    m_TerrainShader->SetMat4("u_Model", model);
+                    m_TerrainShader->SetFloat("u_TerrainSize", terrain.Size);
+                    m_TerrainShader->SetInt("u_HasLight", hasLight ? 1 : 0);
+                    m_TerrainShader->SetFloat3("u_LightDir", lightDir);
+                    m_TerrainShader->SetFloat3("u_LightColor", lightColor);
+                    m_TerrainShader->SetFloat("u_LightIntensity", lightIntensity);
+
+                    terrain.SplatmapTexture->Bind(0);
+                    m_TerrainShader->SetInt("u_Splatmap", 0);
+
+                    const char* samplerNames[4] = { "u_Layer0", "u_Layer1", "u_Layer2", "u_Layer3" };
+                    const char* hasNames[4] = { "u_HasLayerTex0", "u_HasLayerTex1", "u_HasLayerTex2", "u_HasLayerTex3" };
+                    for (int l = 0; l < 4; ++l) {
+                        if (terrain.LayerTextures[l]) {
+                            terrain.LayerTextures[l]->Bind((uint32_t)(l + 1));
+                            m_TerrainShader->SetInt(hasNames[l], 1);
+                        } else {
+                            if (m_WhiteTexture) m_WhiteTexture->Bind((uint32_t)(l + 1));
+                            m_TerrainShader->SetInt(hasNames[l], 0);
+                        }
+                        m_TerrainShader->SetInt(samplerNames[l], l + 1);
+                    }
+
+                    terrain.Mesh->Bind();
+                    Heron::RenderCommand::DrawIndexed(terrain.Mesh);
+
+                    // Draw Grass Instances
+                    if (terrain.GrassDirty || (!terrain.GrassInstances.empty() && !terrain.GrassMesh)) {
+                        Heron::TerrainGenerator::BuildGrassMesh(terrain);
+                    }
+                    if (terrain.GrassMesh && m_GrassShader) {
+                        if (!terrain.GrassTexture && !terrain.GrassTexturePath.empty()) {
+                            terrain.GrassTexture = Heron::Texture2D::Create(terrain.GrassTexturePath);
+                        }
+                        m_GrassShader->Bind();
+                        m_GrassShader->SetMat4("u_ViewProjection", terrainViewProj);
+                        m_GrassShader->SetMat4("u_Model", model);
+                        m_GrassShader->SetFloat("u_Time", m_ElapsedTime);
+                        if (terrain.GrassTexture) {
+                            terrain.GrassTexture->Bind(0);
+                            m_GrassShader->SetInt("u_HasGrassTex", 1);
+                        } else {
+                            if (m_WhiteTexture) m_WhiteTexture->Bind(0);
+                            m_GrassShader->SetInt("u_HasGrassTex", 0);
+                        }
+                        m_GrassShader->SetInt("u_GrassTex", 0);
+
+                        glDisable(GL_CULL_FACE);
+                        terrain.GrassMesh->Bind();
+                        Heron::RenderCommand::DrawIndexed(terrain.GrassMesh);
+                        glEnable(GL_CULL_FACE);
+                    }
+                } else {
+                    m_MeshShader->SetMat4("u_Model", model);
+                    m_MeshShader->SetFloat4("u_Color", glm::vec4(1.0f));
                     auto pass = m_VulkanSwapchain->GetRenderPass();
                     auto vkShader = std::static_pointer_cast<Heron::VulkanShader>(m_MeshShader);
                     vkShader->BuildPipeline(pass, terrain.Mesh->GetVertexBuffers()[0]->GetLayout(), true, false);
+                    if (!terrain.Texture && !terrain.TexturePath.empty()) {
+                        terrain.Texture = Heron::Texture2D::Create(terrain.TexturePath);
+                    }
+                    if (terrain.Texture) terrain.Texture->Bind(0);
+                    else if (m_WhiteTexture) m_WhiteTexture->Bind(0);
+                    m_MeshShader->SetInt("u_Texture", 0);
+                    terrain.Mesh->Bind();
+                    vkShader->Bind();
+                    Heron::RenderCommand::DrawIndexed(terrain.Mesh);
                 }
-
-                if (!terrain.Texture && !terrain.TexturePath.empty()) {
-                    terrain.Texture = Heron::Texture2D::Create(terrain.TexturePath);
-                }
-
-                if (terrain.Texture) {
-                    terrain.Texture->Bind(0);
-                } else if (m_WhiteTexture) {
-                    m_WhiteTexture->Bind(0);
-                }
-                m_MeshShader->SetInt("u_Texture", 0);
-
-                terrain.Mesh->Bind();
-                if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) {
-                    std::static_pointer_cast<Heron::VulkanShader>(m_MeshShader)->Bind();
-                }
-                Heron::RenderCommand::DrawIndexed(terrain.Mesh);
             }
         }
     }
@@ -1071,8 +1330,23 @@ void ViewportWidget::SetSceneState(SceneState state)
         m_ActiveScene = Heron::Scene::Copy(m_EditorScene);
         HRN_CORE_INFO("Copy complete.");
         
-        m_ScoreLabel->setText("Score: 0");
-        m_ScoreLabel->show();
+        bool showScore = false;
+        if (m_ActiveScene) {
+            auto scriptView = m_ActiveScene->GetRegistry().view<Heron::NativeScriptComponent>();
+            for (auto e : scriptView) {
+                const auto& name = scriptView.get<Heron::NativeScriptComponent>(e).ScriptName;
+                if (name == "PlayerController" || name == "ObstacleSpawner") {
+                    showScore = true;
+                    break;
+                }
+            }
+        }
+        if (showScore) {
+            m_ScoreLabel->setText("Score: 0");
+            m_ScoreLabel->show();
+        } else {
+            m_ScoreLabel->hide();
+        }
     } else {
         // Stop all music when leaving Play mode
         if (m_ActiveScene) {
@@ -1098,7 +1372,21 @@ void ViewportWidget::SetSceneState(SceneState state)
 
 void ViewportWidget::updateGameLoop()
 {
+    m_ElapsedTime += 0.016f;
     if (m_ActiveScene) {
+        // Keep 3D audio listener synced to Editor Camera when in Scene view (or if no primary CameraComponent exists)
+        bool hasPrimaryCam = false;
+        auto camView = m_ActiveScene->GetRegistry().view<Heron::CameraComponent>();
+        for (auto ce : camView) {
+            if (camView.get<Heron::CameraComponent>(ce).Primary) { hasPrimaryCam = true; break; }
+        }
+        if (m_ViewMode == ViewMode::Scene || !hasPrimaryCam) {
+            glm::vec3 pos = m_Camera.GetPosition();
+            glm::vec3 fwd = m_Camera.GetForwardDirection();
+            glm::vec3 up  = m_Camera.GetUpDirection();
+            Heron::AudioSystem::SetListenerTransform(pos.x, pos.y, pos.z, fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+        }
+
         if (m_SceneState == SceneState::Play) {
             m_ActiveScene->OnUpdateRuntime(0.016f);
         }
@@ -1119,14 +1407,39 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
     QAction* planeAction = menu.addAction("Add Plane");
     QAction* cylinderAction = menu.addAction("Add Cylinder");
     QAction* sphereAction = menu.addAction("Add Sphere");
+    QAction* terrainAction = menu.addAction("Add Terrain");
 
     menu.addSeparator();
     QAction* cameraAction = menu.addAction("Add Camera");
+    QAction* audioAction = menu.addAction("Add Audio Source");
     QAction* emptyAction = menu.addAction("Add Empty Entity");
 
     connect(cubeAction, &QAction::triggered, this, &ViewportWidget::spawnCube);
     connect(planeAction, &QAction::triggered, this, &ViewportWidget::spawnPlane);
     connect(cylinderAction, &QAction::triggered, this, &ViewportWidget::spawnCylinder);
+    connect(audioAction, &QAction::triggered, this, [this]() {
+        m_SpawnCounter++;
+        auto entity = m_ActiveScene->CreateEntity("AudioSource_" + std::to_string(m_SpawnCounter));
+        entity.AddComponent<Heron::AudioComponent>();
+        m_SelectedEntity = entity;
+        emit EntitySpawned();
+        emit PropertiesChanged();
+    });
+    connect(terrainAction, &QAction::triggered, this, [this]() {
+        m_SpawnCounter++;
+        auto entity = m_ActiveScene->CreateEntity("Terrain_" + std::to_string(m_SpawnCounter));
+        auto& tc = entity.GetComponent<Heron::TransformComponent>();
+        tc.Translation[0] = -50.0f;
+        tc.Translation[2] = -50.0f;
+        auto& terrain = entity.AddComponent<Heron::TerrainComponent>();
+        terrain.Size = 100.0f;
+        terrain.HeightScale = 20.0f;
+        terrain.Resolution = 100;
+        terrain.TextureTiling = 12.0f;
+        m_SelectedEntity = entity;
+        emit EntitySpawned();
+        emit PropertiesChanged();
+    });
     connect(sphereAction, &QAction::triggered, this, [this]() {
         m_SpawnCounter++;
         auto entity = m_ActiveScene->CreateEntity("Sphere_" + std::to_string(m_SpawnCounter));
@@ -1292,34 +1605,54 @@ void ViewportWidget::mousePressEvent(QMouseEvent* event)
         }
     }
 
-    // Terrain Sculpting
-    if (event->button() == Qt::LeftButton && m_SelectedEntity && m_SelectedEntity.HasComponent<Heron::TerrainComponent>()) {
-        if (m_TerrainEditorPanel && m_TerrainEditorPanel->isVisible()) {
-            glm::vec3 rayOrigin, rayDir;
-            ScreenToWorldRay(event->position().x(), event->position().y(), rayOrigin, rayDir);
-            
-            auto& terrain = m_SelectedEntity.GetComponent<Heron::TerrainComponent>();
-            auto& transform = m_SelectedEntity.GetComponent<Heron::TransformComponent>();
-            
-            glm::vec3 hitPoint;
-            if (Heron::TerrainGenerator::Raycast(terrain, transform, rayOrigin, rayDir, hitPoint)) {
-                int brushType = (int)m_TerrainEditorPanel->GetActiveBrush();
-                float radius = m_TerrainEditorPanel->GetBrushSize();
-                float strength = m_TerrainEditorPanel->GetBrushStrength();
-                
-                Heron::TerrainGenerator::Sculpt(terrain, hitPoint, brushType, radius, strength);
-                
-                if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::OpenGL) {
-                    makeCurrent();
-                }
-                Heron::TerrainGenerator::UpdateMesh(terrain);
-                
-                emit PropertiesChanged();
-                update();
-                return; // Consume event
-            }
-        }
+    // Terrain Sculpting / Painting / Grass Laying
+    if (event->button() == Qt::LeftButton && ApplyTerrainBrush((int)event->position().x(), (int)event->position().y())) {
+        return; // Consume event
     }
+}
+
+bool ViewportWidget::ApplyTerrainBrush(int mouseX, int mouseY)
+{
+    if (!m_SelectedEntity || !m_SelectedEntity.HasComponent<Heron::TerrainComponent>()) return false;
+    if (!m_TerrainEditorPanel || !m_TerrainEditorPanel->isVisible()) return false;
+
+    glm::vec3 rayOrigin, rayDir;
+    ScreenToWorldRay(mouseX, mouseY, rayOrigin, rayDir);
+
+    auto& terrain = m_SelectedEntity.GetComponent<Heron::TerrainComponent>();
+    auto& transform = m_SelectedEntity.GetComponent<Heron::TransformComponent>();
+
+    glm::vec3 hitPoint;
+    if (!Heron::TerrainGenerator::Raycast(terrain, transform, rayOrigin, rayDir, hitPoint)) {
+        return false;
+    }
+
+    if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::OpenGL) {
+        makeCurrent();
+    }
+
+    float radius = m_TerrainEditorPanel->GetBrushSize();
+    float strength = m_TerrainEditorPanel->GetBrushStrength();
+    auto mode = m_TerrainEditorPanel->GetToolMode();
+
+    if (mode == TerrainEditorPanel::ToolMode::Sculpt) {
+        Heron::TerrainGenerator::Sculpt(terrain, hitPoint, (int)m_TerrainEditorPanel->GetActiveBrush(), radius, strength);
+        Heron::TerrainGenerator::UpdateMesh(terrain);
+    } else if (mode == TerrainEditorPanel::ToolMode::Paint) {
+        Heron::TerrainGenerator::PaintTexture(terrain, hitPoint, m_TerrainEditorPanel->GetPaintLayer(), radius, strength);
+    } else if (mode == TerrainEditorPanel::ToolMode::Grass) {
+        Heron::TerrainGenerator::PaintGrass(
+            terrain, hitPoint, radius,
+            m_TerrainEditorPanel->GetGrassDensity(),
+            m_TerrainEditorPanel->GetGrassBladeScale(),
+            m_TerrainEditorPanel->IsGrassErase()
+        );
+        Heron::TerrainGenerator::BuildGrassMesh(terrain);
+    }
+
+    emit PropertiesChanged();
+    update();
+    return true;
 }
 
 void ViewportWidget::mouseReleaseEvent(QMouseEvent* event)
@@ -1421,34 +1754,12 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
-    // Terrain Sculpting Drag
+    // Terrain Sculpting / Painting / Grass Drag
     bool altHeld = (event->modifiers() & Qt::AltModifier);
-    if ((event->buttons() & Qt::LeftButton) && m_SelectedEntity && m_SelectedEntity.HasComponent<Heron::TerrainComponent>()) {
-        if (m_TerrainEditorPanel && m_TerrainEditorPanel->isVisible() && !m_GizmoDragging && !m_RightClickDragged && !altHeld) {
-            glm::vec3 rayOrigin, rayDir;
-            ScreenToWorldRay(currentPosition.x(), currentPosition.y(), rayOrigin, rayDir);
-            
-            auto& terrain = m_SelectedEntity.GetComponent<Heron::TerrainComponent>();
-            auto& transform = m_SelectedEntity.GetComponent<Heron::TransformComponent>();
-            
-            glm::vec3 hitPoint;
-            if (Heron::TerrainGenerator::Raycast(terrain, transform, rayOrigin, rayDir, hitPoint)) {
-                int brushType = (int)m_TerrainEditorPanel->GetActiveBrush();
-                float radius = m_TerrainEditorPanel->GetBrushSize();
-                float strength = m_TerrainEditorPanel->GetBrushStrength();
-                
-                Heron::TerrainGenerator::Sculpt(terrain, hitPoint, brushType, radius, strength);
-                
-                if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::OpenGL) {
-                    makeCurrent();
-                }
-                Heron::TerrainGenerator::UpdateMesh(terrain);
-                
-                emit PropertiesChanged();
-                update();
-                m_LastMousePosition = currentPosition;
-                return; // Consume event
-            }
+    if ((event->buttons() & Qt::LeftButton) && !m_GizmoDragging && !m_RightClickDragged && !altHeld) {
+        if (ApplyTerrainBrush((int)currentPosition.x(), (int)currentPosition.y())) {
+            m_LastMousePosition = currentPosition;
+            return; // Consume event
         }
     }
 

@@ -68,8 +68,11 @@ private slots:
 
 private:
     void CreateMeshShader();
+    void CreateTerrainShader();
+    void CreateGrassShader();
     void CreateSkyboxShader();
     void GeneratePrimitiveMeshes();
+    bool ApplyTerrainBrush(int mouseX, int mouseY);
     void RenderEntities();
     void DrawGizmo();
     void ShowContextMenu(const QPoint& pos);
@@ -124,6 +127,9 @@ private:
 
     // Mesh rendering
     Heron::Ref<Heron::Shader> m_MeshShader;
+    Heron::Ref<Heron::Shader> m_TerrainShader;
+    Heron::Ref<Heron::Shader> m_GrassShader;
+    float m_ElapsedTime = 0.0f;
     std::unordered_map<int, Heron::Ref<Heron::VertexArray>> m_PrimitiveMeshes;
     std::unordered_map<std::string, Heron::Ref<Heron::VertexArray>> m_CustomMeshes;
     Heron::Ref<class Heron::Texture2D> m_WhiteTexture;

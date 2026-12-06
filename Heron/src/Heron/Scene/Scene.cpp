@@ -4,7 +4,10 @@
 #include "Components.h"
 #include "Heron/Scripting/ScriptableEntity.h"
 #include "Heron/Scripting/ScriptRegistry.h"
+#include "Heron/Scripting/LuaScriptEngine.h"
 #include "Heron/Audio/AudioSystem.h"
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <random>
 
@@ -25,6 +28,11 @@ namespace Heron {
 				delete nsc.Instance;
 				nsc.Instance = nullptr;
 			}
+		}
+
+		auto luaView = m_Registry.view<LuaScriptComponent>();
+		for (auto e : luaView) {
+			LuaScriptEngine::DestroyEntity(Entity{ e, this });
 		}
 
 		auto terrainView = m_Registry.view<TerrainComponent>();
@@ -81,6 +89,7 @@ namespace Heron {
 		CopyComponent<RigidBody3DComponent>(dstRegistry, srcRegistry, enttMap);
 		CopyComponent<BoxCollider3DComponent>(dstRegistry, srcRegistry, enttMap);
 		CopyComponent<NativeScriptComponent>(dstRegistry, srcRegistry, enttMap);
+		CopyComponent<LuaScriptComponent>(dstRegistry, srcRegistry, enttMap);
 		CopyComponent<CameraComponent>(dstRegistry, srcRegistry, enttMap);
 		CopyComponent<SkyboxComponent>(dstRegistry, srcRegistry, enttMap);
 		CopyComponent<AudioComponent>(dstRegistry, srcRegistry, enttMap);
@@ -165,6 +174,9 @@ namespace Heron {
 				nsc.Instance = nullptr;
 			}
 		}
+		if (m_Registry.any_of<LuaScriptComponent>((entt::entity)entity)) {
+			LuaScriptEngine::DestroyEntity(entity);
+		}
 
 		// Clean up physics body
 		b3BodyId destroyedBody = b3_nullBodyId;
@@ -210,6 +222,7 @@ namespace Heron {
 		CopyComponentIfExists<RigidBody3DComponent>(newEntity, entity);
 		CopyComponentIfExists<BoxCollider3DComponent>(newEntity, entity);
 		CopyComponentIfExists<NativeScriptComponent>(newEntity, entity);
+		CopyComponentIfExists<LuaScriptComponent>(newEntity, entity);
 		CopyComponentIfExists<SkyboxComponent>(newEntity, entity);
 		CopyComponentIfExists<CameraComponent>(newEntity, entity);
 		CopyComponentIfExists<AudioComponent>(newEntity, entity);
@@ -284,6 +297,14 @@ namespace Heron {
 				if (nsc.Instance) {
 					nsc.Instance->OnUpdate(deltaTime);
 				}
+			}
+		}
+
+		// === Lua Script Update ===
+		{
+			auto luaView = m_Registry.view<LuaScriptComponent>();
+			for (auto e : luaView) {
+				LuaScriptEngine::UpdateEntity(Entity{ e, this }, deltaTime);
 			}
 		}
 
@@ -492,14 +513,38 @@ namespace Heron {
 
 		// === Audio Update ===
 		{
+			// Update 3D audio listener from primary camera
+			auto camView = m_Registry.view<TransformComponent, CameraComponent>();
+			for (auto ce : camView) {
+				auto [camTr, camComp] = camView.get<TransformComponent, CameraComponent>(ce);
+				if (camComp.Primary) {
+					Entity camEnt{ ce, this };
+					glm::mat4 world = camEnt.GetWorldTransform();
+					glm::vec3 pos = glm::vec3(world[3]);
+					glm::vec3 fwd = glm::normalize(-glm::vec3(world[2]));
+					glm::vec3 up  = glm::normalize(glm::vec3(world[1]));
+					AudioSystem::SetListenerTransform(pos.x, pos.y, pos.z, fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+					break;
+				}
+			}
+
 			static std::mt19937 s_Rng(std::random_device{}());
 
 			auto audioView = m_Registry.view<AudioComponent>();
 			for (auto e : audioView) {
 				auto& ac = audioView.get<AudioComponent>(e);
-				if (ac.AudioPaths.empty()) continue;
-
 				uint32_t entityId = (uint32_t)(entt::entity)e;
+
+				if (m_Registry.all_of<TransformComponent>(e)) {
+					Entity ent{ e, this };
+					glm::mat4 world = ent.GetWorldTransform();
+					AudioSystem::SetSoundPosition(entityId, world[3][0], world[3][1], world[3][2]);
+				}
+				AudioSystem::SetVolume(entityId, ac.Volume);
+				AudioSystem::SetPitch(entityId, ac.Pitch);
+				AudioSystem::SetSpatialization(entityId, ac.Spatial3D, ac.MinDistance, ac.MaxDistance);
+
+				if (ac.AudioPaths.empty()) continue;
 
 				if (ac.Play) {
 					// First frame: start playing
@@ -509,7 +554,8 @@ namespace Heron {
 							std::uniform_int_distribution<int> dist(0, (int)ac.AudioPaths.size() - 1);
 							ac.CurrentTrackIndex = dist(s_Rng);
 						}
-						AudioSystem::PlayTrack(entityId, ac.AudioPaths[ac.CurrentTrackIndex]);
+						AudioSystem::PlayTrack(entityId, ac.AudioPaths[ac.CurrentTrackIndex],
+						                       ac.Volume, ac.Pitch, ac.Spatial3D, ac.MinDistance, ac.MaxDistance);
 						ac.WasPlaying = true;
 					}
 					// Track finished — advance to next
@@ -529,7 +575,8 @@ namespace Heron {
 						} else {
 							ac.CurrentTrackIndex = (ac.CurrentTrackIndex + 1) % (int)ac.AudioPaths.size();
 						}
-						AudioSystem::PlayTrack(entityId, ac.AudioPaths[ac.CurrentTrackIndex]);
+						AudioSystem::PlayTrack(entityId, ac.AudioPaths[ac.CurrentTrackIndex],
+						                       ac.Volume, ac.Pitch, ac.Spatial3D, ac.MinDistance, ac.MaxDistance);
 					}
 				} else {
 					// Play was turned off

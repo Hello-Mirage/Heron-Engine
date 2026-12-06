@@ -142,6 +142,23 @@ namespace Heron {
 			out << YAML::Key << "HeightScale" << YAML::Value << tc.HeightScale;
 			out << YAML::Key << "Resolution" << YAML::Value << tc.Resolution;
 			out << YAML::Key << "TextureTiling" << YAML::Value << tc.TextureTiling;
+			out << YAML::Key << "LayerTexturePaths" << YAML::Value << YAML::BeginSeq;
+			for (int i = 0; i < 4; ++i) out << tc.LayerTexturePaths[i];
+			out << YAML::EndSeq;
+			out << YAML::Key << "GrassTexturePath" << YAML::Value << tc.GrassTexturePath;
+			out << YAML::Key << "SplatResolution" << YAML::Value << tc.SplatResolution;
+			if (!tc.SplatmapData.empty()) {
+				out << YAML::Key << "SplatmapData" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+				for (uint8_t b : tc.SplatmapData) out << (int)b;
+				out << YAML::EndSeq;
+			}
+			if (!tc.GrassInstances.empty()) {
+				out << YAML::Key << "GrassInstances" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+				for (const auto& g : tc.GrassInstances) {
+					out << g.X << g.Y << g.Z << g.Scale << g.RotationY << g.Tint;
+				}
+				out << YAML::EndSeq;
+			}
 			out << YAML::EndMap;
 		}
 
@@ -174,11 +191,25 @@ namespace Heron {
 			out << YAML::Key << "Play" << YAML::Value << ac.Play;
 			out << YAML::Key << "Shuffle" << YAML::Value << ac.Shuffle;
 			out << YAML::Key << "Loop" << YAML::Value << ac.Loop;
+			out << YAML::Key << "Volume" << YAML::Value << ac.Volume;
+			out << YAML::Key << "Pitch" << YAML::Value << ac.Pitch;
+			out << YAML::Key << "Spatial3D" << YAML::Value << ac.Spatial3D;
+			out << YAML::Key << "MinDistance" << YAML::Value << ac.MinDistance;
+			out << YAML::Key << "MaxDistance" << YAML::Value << ac.MaxDistance;
 			out << YAML::Key << "AudioPaths" << YAML::Value << YAML::BeginSeq;
 			for (const auto& path : ac.AudioPaths) {
 				out << path;
 			}
 			out << YAML::EndSeq;
+			out << YAML::EndMap;
+		}
+
+		if (entity.HasComponent<LuaScriptComponent>()) {
+			out << YAML::Key << "LuaScriptComponent";
+			out << YAML::BeginMap;
+			auto& lsc = entity.GetComponent<LuaScriptComponent>();
+			out << YAML::Key << "ScriptPath" << YAML::Value << lsc.ScriptPath;
+			out << YAML::Key << "Enabled" << YAML::Value << lsc.Enabled;
 			out << YAML::EndMap;
 		}
 
@@ -332,6 +363,40 @@ namespace Heron {
 					} else {
 						tc.TextureTiling = 1.0f; // Default if not present in older save files
 					}
+					if (terrainComponent["LayerTexturePaths"]) {
+						auto layers = terrainComponent["LayerTexturePaths"];
+						for (int i = 0; i < 4 && i < (int)layers.size(); ++i) {
+							tc.LayerTexturePaths[i] = layers[i].as<std::string>();
+						}
+					}
+					if (terrainComponent["GrassTexturePath"]) {
+						tc.GrassTexturePath = terrainComponent["GrassTexturePath"].as<std::string>();
+					}
+					if (terrainComponent["SplatResolution"]) {
+						tc.SplatResolution = terrainComponent["SplatResolution"].as<int>();
+					}
+					if (terrainComponent["SplatmapData"]) {
+						auto splat = terrainComponent["SplatmapData"];
+						tc.SplatmapData.reserve(splat.size());
+						for (size_t i = 0; i < splat.size(); ++i) {
+							tc.SplatmapData.push_back((uint8_t)splat[i].as<int>());
+						}
+						tc.SplatmapDirty = true;
+					}
+					if (terrainComponent["GrassInstances"]) {
+						auto grass = terrainComponent["GrassInstances"];
+						for (size_t i = 0; i + 5 < grass.size(); i += 6) {
+							GrassBlade b;
+							b.X = grass[i + 0].as<float>();
+							b.Y = grass[i + 1].as<float>();
+							b.Z = grass[i + 2].as<float>();
+							b.Scale = grass[i + 3].as<float>();
+							b.RotationY = grass[i + 4].as<float>();
+							b.Tint = grass[i + 5].as<float>();
+							tc.GrassInstances.push_back(b);
+						}
+						tc.GrassDirty = true;
+					}
 				}
 
 				auto skyboxComponent = entity["SkyboxComponent"];
@@ -362,12 +427,24 @@ namespace Heron {
 					if (audioComponent["Play"]) ac.Play = audioComponent["Play"].as<bool>();
 					if (audioComponent["Shuffle"]) ac.Shuffle = audioComponent["Shuffle"].as<bool>();
 					if (audioComponent["Loop"]) ac.Loop = audioComponent["Loop"].as<bool>();
+					if (audioComponent["Volume"]) ac.Volume = audioComponent["Volume"].as<float>();
+					if (audioComponent["Pitch"]) ac.Pitch = audioComponent["Pitch"].as<float>();
+					if (audioComponent["Spatial3D"]) ac.Spatial3D = audioComponent["Spatial3D"].as<bool>();
+					if (audioComponent["MinDistance"]) ac.MinDistance = audioComponent["MinDistance"].as<float>();
+					if (audioComponent["MaxDistance"]) ac.MaxDistance = audioComponent["MaxDistance"].as<float>();
 					auto pathsNode = audioComponent["AudioPaths"];
 					if (pathsNode) {
 						for (auto pathNode : pathsNode) {
 							ac.AudioPaths.push_back(pathNode.as<std::string>());
 						}
 					}
+				}
+
+				auto luaComponent = entity["LuaScriptComponent"];
+				if (luaComponent) {
+					auto& lsc = deserializedEntity.AddComponent<LuaScriptComponent>();
+					if (luaComponent["ScriptPath"]) lsc.ScriptPath = luaComponent["ScriptPath"].as<std::string>();
+					if (luaComponent["Enabled"]) lsc.Enabled = luaComponent["Enabled"].as<bool>();
 				}
 
 				auto relComponent = entity["RelationshipComponent"];

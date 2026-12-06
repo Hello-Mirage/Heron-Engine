@@ -131,6 +131,12 @@ namespace Heron {
 		bool Shuffle = true;                 // Shuffle mode
 		bool Loop = true;                    // Loop playlist when it ends
 
+		float Volume = 1.0f;                 // Playback volume (0.0 - 2.0)
+		float Pitch = 1.0f;                  // Playback pitch (0.25 - 3.0)
+		bool Spatial3D = true;               // 3D attenuation & stereo panning
+		float MinDistance = 2.0f;            // Full-volume radius
+		float MaxDistance = 40.0f;           // Attenuation max radius
+
 		// Internal playback state (not serialized as settings)
 		int  CurrentTrackIndex = -1;
 		bool WasPlaying = false;
@@ -139,10 +145,47 @@ namespace Heron {
 		AudioComponent(const AudioComponent&) = default;
 	};
 
+	struct LuaScriptComponent {
+		std::string ScriptPath = "";
+		bool Enabled = true;
+
+		struct lua_State* RuntimeState = nullptr;
+		bool Initialized = false;
+
+		LuaScriptComponent() = default;
+		LuaScriptComponent(const LuaScriptComponent& other)
+			: ScriptPath(other.ScriptPath), Enabled(other.Enabled),
+			  RuntimeState(nullptr), Initialized(false) {}
+	};
+
+	struct GrassBlade {
+		float X = 0.0f;
+		float Y = 0.0f;
+		float Z = 0.0f;
+		float Scale = 1.0f;
+		float RotationY = 0.0f;
+		float Tint = 1.0f;
+	};
+
 	struct TerrainComponent {
 		std::string HeightmapPath = "";
 		Ref<class Texture2D> Texture = nullptr;
-		std::string TexturePath = ""; // Path for the diffuse texture
+		std::string TexturePath = ""; // Path for the diffuse texture (Layer 0 alias)
+
+		// 4-Layer Texture Splatting
+		std::string LayerTexturePaths[4];
+		Ref<class Texture2D> LayerTextures[4];
+		int SplatResolution = 128;
+		std::vector<uint8_t> SplatmapData;
+		Ref<class Texture2D> SplatmapTexture = nullptr;
+		bool SplatmapDirty = true;
+
+		// Grass Laying
+		std::string GrassTexturePath = "";
+		Ref<class Texture2D> GrassTexture = nullptr;
+		std::vector<GrassBlade> GrassInstances;
+		Ref<class VertexArray> GrassMesh = nullptr;
+		bool GrassDirty = true;
 		
 		float Size = 100.0f; // Width and Depth of the terrain
 		float HeightScale = 20.0f; // Maximum height of the terrain

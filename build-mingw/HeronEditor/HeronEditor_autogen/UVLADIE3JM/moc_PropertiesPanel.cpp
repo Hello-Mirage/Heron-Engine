@@ -72,6 +72,13 @@ template <> constexpr inline auto PropertiesPanel::qt_create_metaobjectdata<qt_m
         "state",
         "OnAudioShuffleChanged",
         "OnAudioLoopChanged",
+        "OnAudioSettingsChanged",
+        "OnAudioPreviewPlay",
+        "OnAudioPreviewStop",
+        "OnAddLuaScriptComponent",
+        "OnLuaSelectScriptClicked",
+        "OnLuaNewScriptClicked",
+        "OnLuaEnabledChanged",
         "OnAddTerrainComponent",
         "OnTerrainHeightmapClicked",
         "OnTerrainTextureClicked",
@@ -145,14 +152,30 @@ template <> constexpr inline auto PropertiesPanel::qt_create_metaobjectdata<qt_m
         QtMocHelpers::SlotData<void(int)>(32, 2, QMC::AccessPrivate, QMetaType::Void, {{
             { QMetaType::Int, 30 },
         }}),
-        // Slot 'OnAddTerrainComponent'
+        // Slot 'OnAudioSettingsChanged'
         QtMocHelpers::SlotData<void()>(33, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'OnTerrainHeightmapClicked'
+        // Slot 'OnAudioPreviewPlay'
         QtMocHelpers::SlotData<void()>(34, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'OnTerrainTextureClicked'
+        // Slot 'OnAudioPreviewStop'
         QtMocHelpers::SlotData<void()>(35, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'OnTerrainValuesChanged'
+        // Slot 'OnAddLuaScriptComponent'
         QtMocHelpers::SlotData<void()>(36, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'OnLuaSelectScriptClicked'
+        QtMocHelpers::SlotData<void()>(37, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'OnLuaNewScriptClicked'
+        QtMocHelpers::SlotData<void()>(38, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'OnLuaEnabledChanged'
+        QtMocHelpers::SlotData<void(int)>(39, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::Int, 30 },
+        }}),
+        // Slot 'OnAddTerrainComponent'
+        QtMocHelpers::SlotData<void()>(40, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'OnTerrainHeightmapClicked'
+        QtMocHelpers::SlotData<void()>(41, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'OnTerrainTextureClicked'
+        QtMocHelpers::SlotData<void()>(42, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'OnTerrainValuesChanged'
+        QtMocHelpers::SlotData<void()>(43, 2, QMC::AccessPrivate, QMetaType::Void),
     };
     QtMocHelpers::UintData qt_properties {
     };
@@ -201,10 +224,17 @@ void PropertiesPanel::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int 
         case 22: _t->OnAudioPlayChanged((*reinterpret_cast<std::add_pointer_t<int>>(_a[1]))); break;
         case 23: _t->OnAudioShuffleChanged((*reinterpret_cast<std::add_pointer_t<int>>(_a[1]))); break;
         case 24: _t->OnAudioLoopChanged((*reinterpret_cast<std::add_pointer_t<int>>(_a[1]))); break;
-        case 25: _t->OnAddTerrainComponent(); break;
-        case 26: _t->OnTerrainHeightmapClicked(); break;
-        case 27: _t->OnTerrainTextureClicked(); break;
-        case 28: _t->OnTerrainValuesChanged(); break;
+        case 25: _t->OnAudioSettingsChanged(); break;
+        case 26: _t->OnAudioPreviewPlay(); break;
+        case 27: _t->OnAudioPreviewStop(); break;
+        case 28: _t->OnAddLuaScriptComponent(); break;
+        case 29: _t->OnLuaSelectScriptClicked(); break;
+        case 30: _t->OnLuaNewScriptClicked(); break;
+        case 31: _t->OnLuaEnabledChanged((*reinterpret_cast<std::add_pointer_t<int>>(_a[1]))); break;
+        case 32: _t->OnAddTerrainComponent(); break;
+        case 33: _t->OnTerrainHeightmapClicked(); break;
+        case 34: _t->OnTerrainTextureClicked(); break;
+        case 35: _t->OnTerrainValuesChanged(); break;
         default: ;
         }
     }
@@ -235,14 +265,14 @@ int PropertiesPanel::qt_metacall(QMetaObject::Call _c, int _id, void **_a)
     if (_id < 0)
         return _id;
     if (_c == QMetaObject::InvokeMetaMethod) {
-        if (_id < 29)
+        if (_id < 36)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 29;
+        _id -= 36;
     }
     if (_c == QMetaObject::RegisterMethodArgumentMetaType) {
-        if (_id < 29)
+        if (_id < 36)
             *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType();
-        _id -= 29;
+        _id -= 36;
     }
     return _id;
 }

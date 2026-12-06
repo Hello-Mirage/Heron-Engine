@@ -144,6 +144,22 @@ SceneHierarchyPanel::SceneHierarchyPanel(QWidget* parent)
         ent.AddComponent<Heron::LightComponent>();
         UpdateHierarchy();
     });
+    connect(createMenu->addAction("Terrain"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("Terrain");
+        auto& tc = ent.GetComponent<Heron::TransformComponent>();
+        tc.Translation[0] = -50.0f;
+        tc.Translation[2] = -50.0f;
+        auto& terrain = ent.AddComponent<Heron::TerrainComponent>();
+        terrain.TextureTiling = 12.0f;
+        UpdateHierarchy();
+    });
+    connect(createMenu->addAction("Audio Source"), &QAction::triggered, this, [this]() {
+        if (!m_Context) return;
+        auto ent = m_Context->CreateEntity("AudioSource");
+        ent.AddComponent<Heron::AudioComponent>();
+        UpdateHierarchy();
+    });
     m_AddBtn->setMenu(createMenu);
 
     topLayout->addWidget(m_SearchEdit, 1);
@@ -292,7 +308,49 @@ void SceneHierarchyPanel::ShowContextMenu(const QPoint& pos)
         UpdateHierarchy();
     });
 
+    QAction* createTerrainAction = menu->addAction("Create Terrain");
+    connect(createTerrainAction, &QAction::triggered, this, [this]() {
+        auto ent = m_Context->CreateEntity("Terrain");
+        auto& tc = ent.GetComponent<Heron::TransformComponent>();
+        tc.Translation[0] = -50.0f;
+        tc.Translation[2] = -50.0f;
+        auto& terrain = ent.AddComponent<Heron::TerrainComponent>();
+        terrain.TextureTiling = 12.0f;
+        UpdateHierarchy();
+    });
+
+    QAction* createAudioAction = menu->addAction("Create Audio Source");
+    connect(createAudioAction, &QAction::triggered, this, [this]() {
+        auto ent = m_Context->CreateEntity("AudioSource");
+        ent.AddComponent<Heron::AudioComponent>();
+        UpdateHierarchy();
+    });
+
     if (item) {
+        menu->addSeparator();
+
+        QAction* attachAudioAction = menu->addAction("Attach Audio Source");
+        connect(attachAudioAction, &QAction::triggered, this, [this, item]() {
+            entt::entity entityID = (entt::entity)item->data(0, Qt::UserRole).toUInt();
+            Heron::Entity entity{ entityID, m_Context };
+            if (!entity.HasComponent<Heron::AudioComponent>()) {
+                entity.AddComponent<Heron::AudioComponent>();
+            }
+            m_SelectionContext = entity;
+            emit EntitySelected(m_SelectionContext);
+        });
+
+        QAction* attachLuaAction = menu->addAction("Attach Lua Script");
+        connect(attachLuaAction, &QAction::triggered, this, [this, item]() {
+            entt::entity entityID = (entt::entity)item->data(0, Qt::UserRole).toUInt();
+            Heron::Entity entity{ entityID, m_Context };
+            if (!entity.HasComponent<Heron::LuaScriptComponent>()) {
+                entity.AddComponent<Heron::LuaScriptComponent>();
+            }
+            m_SelectionContext = entity;
+            emit EntitySelected(m_SelectionContext);
+        });
+
         menu->addSeparator();
         QAction* deleteAction = menu->addAction("Delete Entity");
         connect(deleteAction, &QAction::triggered, this, [this, item]() {

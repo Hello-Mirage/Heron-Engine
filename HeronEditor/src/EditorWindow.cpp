@@ -162,6 +162,10 @@ void EditorWindow::CreateTerrainEditorPanel()
     connect(m_TerrainEditorPanel, &TerrainEditorPanel::ExitRequested, this, [this]() {
         m_TerrainEditorDock->hide();
     });
+
+    connect(m_TerrainEditorPanel, &TerrainEditorPanel::TerrainModified, this, [this]() {
+        m_Viewport->update();
+    });
 }
 
 void EditorWindow::CreateFileExplorerPanel()

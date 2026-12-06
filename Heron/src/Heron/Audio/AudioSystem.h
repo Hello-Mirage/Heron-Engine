@@ -4,26 +4,30 @@
 #include <unordered_map>
 #include <cstdint>
 
-// Include miniaudio types (without the implementation)
 #include "miniaudio.h"
 
 namespace Heron {
 
-    // A lightweight audio system wrapping miniaudio.
-    // Tracks one active sound per entity (by entity ID).
     class AudioSystem {
     public:
         static void Init();
         static void Shutdown();
 
-        // Play an audio file for a given entity.
-        // If the entity is already playing, it will stop the previous track first.
-        static void PlayTrack(uint32_t entityId, const std::string& filepath);
+        static void PlayTrack(uint32_t entityId, const std::string& filepath,
+                              float volume = 1.0f, float pitch = 1.0f,
+                              bool spatial3D = true, float minDist = 2.0f, float maxDist = 40.0f);
 
-        // Returns true when the sound associated with the entity has finished playing.
+        static void SetVolume(uint32_t entityId, float volume);
+        static void SetPitch(uint32_t entityId, float pitch);
+        static void SetSpatialization(uint32_t entityId, bool enabled, float minDist = 2.0f, float maxDist = 40.0f);
+        static void SetSoundPosition(uint32_t entityId, float x, float y, float z);
+
+        static void SetListenerTransform(float x, float y, float z,
+                                         float fwdX, float fwdY, float fwdZ,
+                                         float upX, float upY, float upZ);
+
+        static bool IsPlaying(uint32_t entityId);
         static bool IsTrackFinished(uint32_t entityId);
-
-        // Stops and releases the sound for the given entity.
         static void StopTrack(uint32_t entityId);
 
     private:

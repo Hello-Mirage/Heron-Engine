@@ -13,6 +13,7 @@ namespace Heron {
 		Entity(const Entity& other) = default;
 
 		glm::mat4 GetWorldTransform();
+		Scene* GetScene() const { return m_Scene; }
 
 		template<typename T, typename... Args>
 		T& AddComponent(Args&&... args) {

@@ -145,7 +145,7 @@ const TOOLS = [
         id: { type: "number", description: "Target entity numeric ID" },
         component: {
           type: "string",
-          enum: ["RigidBody3D", "BoxCollider3D", "Camera", "Light", "NativeScript", "Skybox", "Audio", "Terrain"],
+          enum: ["RigidBody3D", "BoxCollider3D", "Camera", "Light", "NativeScript", "LuaScript", "Skybox", "Audio", "Terrain"],
         },
         properties: {
           type: "object",

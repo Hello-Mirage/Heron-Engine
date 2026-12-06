@@ -38,6 +38,11 @@ list(APPEND IMGUI_SOURCES
 )
 set_source_files_properties("vendor/glad/src/gl.c" PROPERTIES LANGUAGE CXX)
 
+file(GLOB LUA_SOURCES "vendor/lua/*.c")
+list(FILTER LUA_SOURCES EXCLUDE REGEX ".*/(lua|luac|onelua|ltests)\\.c$")
+add_library(lua STATIC ${LUA_SOURCES})
+target_include_directories(lua PUBLIC vendor/lua)
+
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 add_library(Heron SHARED ${HERON_SOURCES} ${IMGUI_SOURCES})
 
@@ -57,6 +62,7 @@ target_include_directories(Heron
         vendor/glad/include
         vendor/stb_image
         vendor/miniaudio
+        vendor/lua
         ${VULKAN_INCLUDE_DIR}
 )
 
@@ -67,7 +73,7 @@ set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 add_subdirectory(vendor/glfw)
 
-target_link_libraries(Heron PUBLIC box3d glfw glm::glm yaml-cpp ${VULKAN_LIB})
+target_link_libraries(Heron PUBLIC box3d glfw glm::glm yaml-cpp lua ${VULKAN_LIB})
 target_link_libraries(Heron PUBLIC opengl32 gdi32 user32 shell32 winmm ole32)
 
 

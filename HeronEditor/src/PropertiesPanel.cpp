@@ -1,6 +1,7 @@
 #include "PropertiesPanel.h"
 #include <Heron/Scene/Components.h>
 #include <Heron/Scripting/ScriptRegistry.h>
+#include <Heron/Audio/AudioSystem.h>
 #include <QLabel>
 #include <QDoubleValidator>
 #include <QColorDialog>
@@ -11,6 +12,10 @@
 #include <QMenu>
 #include <QAction>
 #include <QHBoxLayout>
+#include <QDir>
+#include <QFile>
+#include <QTextStream>
+#include <QInputDialog>
 
 static QWidget* CreateVec3Row(QLineEdit* x, QLineEdit* y, QLineEdit* z, QWidget* parent = nullptr)
 {
@@ -232,23 +237,42 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     m_MainLayout->addWidget(m_SkyboxGroup);
 
     // --- Audio Group ---
-    m_AudioGroup = new QGroupBox("Audio Player");
+    m_AudioGroup = new QGroupBox("Audio Source");
     QVBoxLayout* audioGroupLayout = new QVBoxLayout(m_AudioGroup);
     audioGroupLayout->setContentsMargins(8, 10, 8, 8);
     audioGroupLayout->setSpacing(6);
 
     QHBoxLayout* audioCtrlRow = new QHBoxLayout();
-    m_AudioPlayCB   = new QCheckBox("Play");
+    m_AudioPlayCB   = new QCheckBox("Play on Start");
     m_AudioShuffleCB= new QCheckBox("Shuffle");
     m_AudioLoopCB   = new QCheckBox("Loop");
+    m_AudioSpatialCB= new QCheckBox("3D");
     audioCtrlRow->addWidget(m_AudioPlayCB);
     audioCtrlRow->addWidget(m_AudioShuffleCB);
     audioCtrlRow->addWidget(m_AudioLoopCB);
+    audioCtrlRow->addWidget(m_AudioSpatialCB);
     audioGroupLayout->addLayout(audioCtrlRow);
+
+    QFormLayout* audioParamsForm = new QFormLayout();
+    audioParamsForm->setSpacing(4);
+    m_AudioVolume = new QLineEdit(); m_AudioVolume->setValidator(validator);
+    m_AudioPitch  = new QLineEdit(); m_AudioPitch->setValidator(validator);
+    m_AudioMinDist = new QLineEdit(); m_AudioMinDist->setValidator(validator);
+    m_AudioMaxDist = new QLineEdit(); m_AudioMaxDist->setValidator(validator);
+    audioParamsForm->addRow("Volume", m_AudioVolume);
+    audioParamsForm->addRow("Pitch", m_AudioPitch);
+    audioParamsForm->addRow("Min Dist", m_AudioMinDist);
+    audioParamsForm->addRow("Max Dist", m_AudioMaxDist);
+    audioGroupLayout->addLayout(audioParamsForm);
 
     connect(m_AudioPlayCB,    &QCheckBox::stateChanged, this, &PropertiesPanel::OnAudioPlayChanged);
     connect(m_AudioShuffleCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnAudioShuffleChanged);
     connect(m_AudioLoopCB,    &QCheckBox::stateChanged, this, &PropertiesPanel::OnAudioLoopChanged);
+    connect(m_AudioSpatialCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnAudioSettingsChanged);
+    connect(m_AudioVolume,    &QLineEdit::textEdited,   this, &PropertiesPanel::OnAudioSettingsChanged);
+    connect(m_AudioPitch,     &QLineEdit::textEdited,   this, &PropertiesPanel::OnAudioSettingsChanged);
+    connect(m_AudioMinDist,   &QLineEdit::textEdited,   this, &PropertiesPanel::OnAudioSettingsChanged);
+    connect(m_AudioMaxDist,   &QLineEdit::textEdited,   this, &PropertiesPanel::OnAudioSettingsChanged);
 
     m_AudioTrackListWidget = new QWidget();
     m_AudioTrackListLayout = new QVBoxLayout(m_AudioTrackListWidget);
@@ -256,11 +280,45 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     m_AudioTrackListLayout->setSpacing(3);
     audioGroupLayout->addWidget(m_AudioTrackListWidget);
 
-    m_AudioAddTrackBtn = new QPushButton("+ Add Track");
+    m_AudioAddTrackBtn = new QPushButton("+ Add Audio Clip");
     connect(m_AudioAddTrackBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAudioAddTrack);
     audioGroupLayout->addWidget(m_AudioAddTrackBtn);
 
+    QHBoxLayout* previewRow = new QHBoxLayout();
+    m_AudioPreviewPlayBtn = new QPushButton("Test Sound");
+    m_AudioPreviewStopBtn = new QPushButton("Stop");
+    connect(m_AudioPreviewPlayBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAudioPreviewPlay);
+    connect(m_AudioPreviewStopBtn, &QPushButton::clicked, this, &PropertiesPanel::OnAudioPreviewStop);
+    previewRow->addWidget(m_AudioPreviewPlayBtn);
+    previewRow->addWidget(m_AudioPreviewStopBtn);
+    audioGroupLayout->addLayout(previewRow);
+
     m_MainLayout->addWidget(m_AudioGroup);
+
+    // --- Lua Script Group ---
+    m_LuaScriptGroup = new QGroupBox("Lua Script");
+    QVBoxLayout* luaLayout = new QVBoxLayout(m_LuaScriptGroup);
+    luaLayout->setContentsMargins(8, 10, 8, 8);
+    luaLayout->setSpacing(6);
+
+    m_LuaEnabledCB = new QCheckBox("Enabled");
+    connect(m_LuaEnabledCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnLuaEnabledChanged);
+    luaLayout->addWidget(m_LuaEnabledCB);
+
+    m_LuaScriptPathLabel = new QLabel("No script assigned");
+    m_LuaScriptPathLabel->setStyleSheet("color: #9CA3AF;");
+    luaLayout->addWidget(m_LuaScriptPathLabel);
+
+    QHBoxLayout* luaBtnRow = new QHBoxLayout();
+    m_LuaSelectBtn = new QPushButton("Select .lua...");
+    m_LuaNewBtn = new QPushButton("New Script...");
+    connect(m_LuaSelectBtn, &QPushButton::clicked, this, &PropertiesPanel::OnLuaSelectScriptClicked);
+    connect(m_LuaNewBtn, &QPushButton::clicked, this, &PropertiesPanel::OnLuaNewScriptClicked);
+    luaBtnRow->addWidget(m_LuaSelectBtn);
+    luaBtnRow->addWidget(m_LuaNewBtn);
+    luaLayout->addLayout(luaBtnRow);
+
+    m_MainLayout->addWidget(m_LuaScriptGroup);
 
     // --- Terrain Group ---
     m_TerrainGroup = new QGroupBox("Terrain");
@@ -307,16 +365,18 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     QMenu* addMenu = new QMenu(m_AddComponentBtn);
     m_ActAddRigidBody   = addMenu->addAction("RigidBody 3D");
     m_ActAddBoxCollider = addMenu->addAction("Box Collider 3D");
-    m_ActAddScript      = addMenu->addAction("Native Script");
+    m_ActAddScript      = addMenu->addAction("Native C++ Script");
+    m_ActAddLuaScript   = addMenu->addAction("Lua Script");
     m_ActAddCamera      = addMenu->addAction("Camera");
     m_ActAddLight       = addMenu->addAction("Light");
     m_ActAddSkybox      = addMenu->addAction("Skybox");
-    m_ActAddAudio       = addMenu->addAction("Audio Player");
+    m_ActAddAudio       = addMenu->addAction("Audio Source");
     m_ActAddTerrain     = addMenu->addAction("Terrain");
 
     connect(m_ActAddRigidBody,   &QAction::triggered, this, &PropertiesPanel::OnAddRigidBodyComponent);
     connect(m_ActAddBoxCollider, &QAction::triggered, this, &PropertiesPanel::OnAddBoxColliderComponent);
     connect(m_ActAddScript,      &QAction::triggered, this, &PropertiesPanel::OnAddScriptComponent);
+    connect(m_ActAddLuaScript,   &QAction::triggered, this, &PropertiesPanel::OnAddLuaScriptComponent);
     connect(m_ActAddCamera,      &QAction::triggered, this, &PropertiesPanel::OnAddCameraComponent);
     connect(m_ActAddLight,       &QAction::triggered, this, &PropertiesPanel::OnAddLightComponent);
     connect(m_ActAddSkybox,      &QAction::triggered, this, &PropertiesPanel::OnAddSkyboxComponent);
@@ -381,6 +441,7 @@ void PropertiesPanel::DrawComponents()
         m_LightGroup->hide();
         m_SkyboxGroup->hide();
         m_AudioGroup->hide();
+        m_LuaScriptGroup->hide();
         m_TerrainGroup->hide();
         m_AddComponentBtn->hide();
         return;
@@ -586,12 +647,29 @@ void PropertiesPanel::DrawComponents()
         m_AudioPlayCB->blockSignals(true);
         m_AudioShuffleCB->blockSignals(true);
         m_AudioLoopCB->blockSignals(true);
+        m_AudioSpatialCB->blockSignals(true);
+        m_AudioVolume->blockSignals(true);
+        m_AudioPitch->blockSignals(true);
+        m_AudioMinDist->blockSignals(true);
+        m_AudioMaxDist->blockSignals(true);
+
         m_AudioPlayCB->setChecked(ac.Play);
         m_AudioShuffleCB->setChecked(ac.Shuffle);
         m_AudioLoopCB->setChecked(ac.Loop);
+        m_AudioSpatialCB->setChecked(ac.Spatial3D);
+        m_AudioVolume->setText(QString::number(ac.Volume));
+        m_AudioPitch->setText(QString::number(ac.Pitch));
+        m_AudioMinDist->setText(QString::number(ac.MinDistance));
+        m_AudioMaxDist->setText(QString::number(ac.MaxDistance));
+
         m_AudioPlayCB->blockSignals(false);
         m_AudioShuffleCB->blockSignals(false);
         m_AudioLoopCB->blockSignals(false);
+        m_AudioSpatialCB->blockSignals(false);
+        m_AudioVolume->blockSignals(false);
+        m_AudioPitch->blockSignals(false);
+        m_AudioMinDist->blockSignals(false);
+        m_AudioMaxDist->blockSignals(false);
 
         // Rebuild the dynamic track list
         QLayoutItem* child;
@@ -621,9 +699,9 @@ void PropertiesPanel::DrawComponents()
         // Show currently playing track if any
         if (ac.CurrentTrackIndex >= 0 && ac.CurrentTrackIndex < (int)ac.AudioPaths.size()) {
             QFileInfo fi(QString::fromStdString(ac.AudioPaths[ac.CurrentTrackIndex]));
-            m_AudioGroup->setTitle(QString("Audio Player - %1").arg(fi.fileName()));
+            m_AudioGroup->setTitle(QString("Audio Source - %1").arg(fi.fileName()));
         } else {
-            m_AudioGroup->setTitle("Audio Player");
+            m_AudioGroup->setTitle("Audio Source");
         }
 
         m_AudioGroup->show();
@@ -631,6 +709,26 @@ void PropertiesPanel::DrawComponents()
     } else {
         m_AudioGroup->hide();
         m_ActAddAudio->setVisible(true);
+    }
+
+    // --- Lua Script Component ---
+    if (m_SelectionContext.HasComponent<Heron::LuaScriptComponent>()) {
+        auto& lsc = m_SelectionContext.GetComponent<Heron::LuaScriptComponent>();
+        m_LuaEnabledCB->blockSignals(true);
+        m_LuaEnabledCB->setChecked(lsc.Enabled);
+        m_LuaEnabledCB->blockSignals(false);
+        if (lsc.ScriptPath.empty()) {
+            m_LuaScriptPathLabel->setText("No script assigned");
+        } else {
+            QFileInfo fi(QString::fromStdString(lsc.ScriptPath));
+            m_LuaScriptPathLabel->setText(fi.fileName());
+            m_LuaScriptPathLabel->setToolTip(QString::fromStdString(lsc.ScriptPath));
+        }
+        m_LuaScriptGroup->show();
+        m_ActAddLuaScript->setVisible(false);
+    } else {
+        m_LuaScriptGroup->hide();
+        m_ActAddLuaScript->setVisible(true);
     }
     // --- Terrain Component ---
     if (m_SelectionContext.HasComponent<Heron::TerrainComponent>()) {
@@ -673,9 +771,10 @@ void PropertiesPanel::DrawComponents()
     }
 
     const bool anyCanAdd = m_ActAddRigidBody->isVisible() || m_ActAddBoxCollider->isVisible() ||
-                           m_ActAddScript->isVisible() || m_ActAddCamera->isVisible() ||
-                           m_ActAddLight->isVisible() || m_ActAddSkybox->isVisible() ||
-                           m_ActAddAudio->isVisible() || m_ActAddTerrain->isVisible();
+                           m_ActAddScript->isVisible() || m_ActAddLuaScript->isVisible() ||
+                           m_ActAddCamera->isVisible() || m_ActAddLight->isVisible() ||
+                           m_ActAddSkybox->isVisible() || m_ActAddAudio->isVisible() ||
+                           m_ActAddTerrain->isVisible();
     m_AddComponentBtn->setVisible(anyCanAdd);
 }
 
@@ -960,6 +1059,101 @@ void PropertiesPanel::OnAudioLoopChanged(int state)
 {
     if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::AudioComponent>()) {
         m_SelectionContext.GetComponent<Heron::AudioComponent>().Loop = (state == Qt::Checked);
+    }
+}
+
+void PropertiesPanel::OnAudioSettingsChanged()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::AudioComponent>()) {
+        auto& ac = m_SelectionContext.GetComponent<Heron::AudioComponent>();
+        ac.Spatial3D = m_AudioSpatialCB->isChecked();
+        ac.Volume = m_AudioVolume->text().toFloat();
+        ac.Pitch = m_AudioPitch->text().toFloat();
+        ac.MinDistance = m_AudioMinDist->text().toFloat();
+        ac.MaxDistance = m_AudioMaxDist->text().toFloat();
+    }
+}
+
+void PropertiesPanel::OnAudioPreviewPlay()
+{
+    if (!m_SelectionContext || !m_SelectionContext.HasComponent<Heron::AudioComponent>()) return;
+    auto& ac = m_SelectionContext.GetComponent<Heron::AudioComponent>();
+    if (ac.AudioPaths.empty()) return;
+
+    int idx = (ac.CurrentTrackIndex >= 0 && ac.CurrentTrackIndex < (int)ac.AudioPaths.size()) ? ac.CurrentTrackIndex : 0;
+    uint32_t id = (uint32_t)(entt::entity)m_SelectionContext;
+    Heron::AudioSystem::PlayTrack(id, ac.AudioPaths[idx], ac.Volume, ac.Pitch, ac.Spatial3D, ac.MinDistance, ac.MaxDistance);
+    if (m_SelectionContext.HasComponent<Heron::TransformComponent>()) {
+        auto& tc = m_SelectionContext.GetComponent<Heron::TransformComponent>();
+        Heron::AudioSystem::SetSoundPosition(id, tc.Translation[0], tc.Translation[1], tc.Translation[2]);
+    }
+}
+
+void PropertiesPanel::OnAudioPreviewStop()
+{
+    if (!m_SelectionContext) return;
+    Heron::AudioSystem::StopTrack((uint32_t)(entt::entity)m_SelectionContext);
+}
+
+// ===================== Lua Script Slots =====================
+
+void PropertiesPanel::OnAddLuaScriptComponent()
+{
+    if (m_SelectionContext && !m_SelectionContext.HasComponent<Heron::LuaScriptComponent>()) {
+        m_SelectionContext.AddComponent<Heron::LuaScriptComponent>();
+        DrawComponents();
+    }
+}
+
+void PropertiesPanel::OnLuaSelectScriptClicked()
+{
+    if (!m_SelectionContext || !m_SelectionContext.HasComponent<Heron::LuaScriptComponent>()) return;
+    QString fileName = QFileDialog::getOpenFileName(this, "Select Lua Script", QDir::currentPath(), "Lua Scripts (*.lua)");
+    if (!fileName.isEmpty()) {
+        auto& lsc = m_SelectionContext.GetComponent<Heron::LuaScriptComponent>();
+        lsc.ScriptPath = fileName.toStdString();
+        DrawComponents();
+    }
+}
+
+void PropertiesPanel::OnLuaNewScriptClicked()
+{
+    if (!m_SelectionContext || !m_SelectionContext.HasComponent<Heron::LuaScriptComponent>()) return;
+    bool ok = false;
+    QString name = QInputDialog::getText(this, "New Lua Script", "Script filename (without .lua):", QLineEdit::Normal, "audio_behavior", &ok);
+    if (!ok || name.trimmed().isEmpty()) return;
+
+    QString scriptsDir = QDir::currentPath() + "/assets/scripts";
+    QDir().mkpath(scriptsDir);
+    QString filePath = scriptsDir + "/" + name.trimmed() + ".lua";
+
+    if (!QFile::exists(filePath)) {
+        QFile file(filePath);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            QTextStream out(&file);
+            out << "-- Heron Engine Lua Script\n"
+                << "function OnCreate()\n"
+                << "    Log.Info(\"Lua script initialized\")\n"
+                << "end\n\n"
+                << "function OnUpdate(dt)\n"
+                << "    if Input.IsKeyPressed(\"Space\") then\n"
+                << "        if not Audio.IsPlaying() then\n"
+                << "            Audio.Play()\n"
+                << "        end\n"
+                << "    end\n"
+                << "end\n";
+        }
+    }
+
+    auto& lsc = m_SelectionContext.GetComponent<Heron::LuaScriptComponent>();
+    lsc.ScriptPath = filePath.toStdString();
+    DrawComponents();
+}
+
+void PropertiesPanel::OnLuaEnabledChanged(int state)
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::LuaScriptComponent>()) {
+        m_SelectionContext.GetComponent<Heron::LuaScriptComponent>().Enabled = (state == Qt::Checked);
     }
 }
 

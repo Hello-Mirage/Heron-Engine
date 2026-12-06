@@ -85,6 +85,7 @@ private:
     QAction* m_ActAddRigidBody;
     QAction* m_ActAddBoxCollider;
     QAction* m_ActAddScript;
+    QAction* m_ActAddLuaScript;
     QAction* m_ActAddCamera;
     QAction* m_ActAddLight;
     QAction* m_ActAddSkybox;
@@ -119,6 +120,14 @@ private slots:
     void OnAudioPlayChanged(int state);
     void OnAudioShuffleChanged(int state);
     void OnAudioLoopChanged(int state);
+    void OnAudioSettingsChanged();
+    void OnAudioPreviewPlay();
+    void OnAudioPreviewStop();
+
+    void OnAddLuaScriptComponent();
+    void OnLuaSelectScriptClicked();
+    void OnLuaNewScriptClicked();
+    void OnLuaEnabledChanged(int state);
 
     void OnAddTerrainComponent();
     void OnTerrainHeightmapClicked();
@@ -142,11 +151,25 @@ private:
     // Audio members
     QGroupBox*   m_AudioGroup;
     QPushButton* m_AudioAddTrackBtn;
+    QPushButton* m_AudioPreviewPlayBtn;
+    QPushButton* m_AudioPreviewStopBtn;
     QCheckBox*   m_AudioPlayCB;
     QCheckBox*   m_AudioShuffleCB;
     QCheckBox*   m_AudioLoopCB;
+    QCheckBox*   m_AudioSpatialCB;
+    QLineEdit*   m_AudioVolume;
+    QLineEdit*   m_AudioPitch;
+    QLineEdit*   m_AudioMinDist;
+    QLineEdit*   m_AudioMaxDist;
     QWidget*     m_AudioTrackListWidget;
     QVBoxLayout* m_AudioTrackListLayout;
+
+    // Lua Script members
+    QGroupBox*   m_LuaScriptGroup;
+    QCheckBox*   m_LuaEnabledCB;
+    QLabel*      m_LuaScriptPathLabel;
+    QPushButton* m_LuaSelectBtn;
+    QPushButton* m_LuaNewBtn;
 
 signals:
     void TerrainEditorRequested(Heron::Entity entity);

@@ -352,6 +352,7 @@ D:/Heron-Engine/build-mingw/HeronEditor/HeronEditor_autogen/UVLADIE3JM/moc_Edito
   D:/qt/6.12.1/mingw_64/include/QtWidgets/QPushButton \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/QSlider \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/QSpinBox \
+  D:/qt/6.12.1/mingw_64/include/QtWidgets/QStackedWidget \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/QToolBar \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/QToolButton \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/QTreeWidget \
@@ -382,6 +383,7 @@ D:/Heron-Engine/build-mingw/HeronEditor/HeronEditor_autogen/UVLADIE3JM/moc_Edito
   D:/qt/6.12.1/mingw_64/include/QtWidgets/qsizepolicy.h \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/qslider.h \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/qspinbox.h \
+  D:/qt/6.12.1/mingw_64/include/QtWidgets/qstackedwidget.h \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/qstyle.h \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/qstyleoption.h \
   D:/qt/6.12.1/mingw_64/include/QtWidgets/qtabbar.h \
