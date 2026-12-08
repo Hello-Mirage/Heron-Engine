@@ -129,3 +129,9 @@ Start-Process -FilePath "D:\Heron-Engine\build-mingw\HeronEditor\HeronEditor.exe
 - `sandbox/` - Standalone C++ sandbox test application.
 - `assets/` - Off-Road Rally showcase scene (`RallyGame.heron`), Lua gameplay scripts, textures, and audio.
 - `tools/` - `heron-mcp-server.mjs` and `mcp_config.example.json`.
+
+---
+
+## License
+
+Heron Engine is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for the full license text.
