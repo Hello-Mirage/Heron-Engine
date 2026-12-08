@@ -112,87 +112,92 @@ SceneHierarchyPanel::SceneHierarchyPanel(QWidget* parent)
     m_AddBtn->setFixedSize(26, 26);
 
     QMenu* createMenu = new QMenu(m_AddBtn);
-    connect(createMenu->addAction("Empty Entity"), &QAction::triggered, this, [this]() {
+    auto commitCreate = [this](const QString& label, auto fn) {
         if (!m_Context) return;
-        m_Context->CreateEntity("Empty Entity");
+        Heron::Ref<Heron::Scene> before = m_SceneRef ? Heron::Scene::Copy(m_SceneRef) : nullptr;
+        fn();
         UpdateHierarchy();
+        if (before) emit SceneMutationCommitted(label, before);
+    };
+    connect(createMenu->addAction("Empty Entity"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Empty Entity", [this]() { m_Context->CreateEntity("Empty Entity"); });
     });
-    connect(createMenu->addAction("Cube"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("Cube");
-        ent.AddComponent<Heron::MeshComponent>().Type = Heron::PrimitiveType::Cube;
-        UpdateHierarchy();
+    connect(createMenu->addAction("Cube"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Cube", [this]() {
+            auto ent = m_Context->CreateEntity("Cube");
+            ent.AddComponent<Heron::MeshComponent>().Type = Heron::PrimitiveType::Cube;
+        });
     });
-    connect(createMenu->addAction("Plane"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("Plane");
-        ent.AddComponent<Heron::MeshComponent>().Type = Heron::PrimitiveType::Plane;
-        UpdateHierarchy();
+    connect(createMenu->addAction("Plane"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Plane", [this]() {
+            auto ent = m_Context->CreateEntity("Plane");
+            ent.AddComponent<Heron::MeshComponent>().Type = Heron::PrimitiveType::Plane;
+        });
     });
-    connect(createMenu->addAction("Sphere"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("Sphere");
-        ent.AddComponent<Heron::MeshComponent>().Type = Heron::PrimitiveType::Sphere;
-        UpdateHierarchy();
+    connect(createMenu->addAction("Sphere"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Sphere", [this]() {
+            auto ent = m_Context->CreateEntity("Sphere");
+            ent.AddComponent<Heron::MeshComponent>().Type = Heron::PrimitiveType::Sphere;
+        });
     });
-    connect(createMenu->addAction("Camera"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("Camera");
-        ent.AddComponent<Heron::CameraComponent>();
-        UpdateHierarchy();
+    connect(createMenu->addAction("Camera"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Camera", [this]() {
+            auto ent = m_Context->CreateEntity("Camera");
+            ent.AddComponent<Heron::CameraComponent>();
+        });
     });
-    connect(createMenu->addAction("Directional Sun"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("Directional Sun");
-        auto& tr = ent.GetComponent<Heron::TransformComponent>();
-        tr.Rotation[0] = glm::radians(-45.0f);
-        tr.Rotation[1] = glm::radians(35.0f);
-        auto& lc = ent.AddComponent<Heron::LightComponent>();
-        lc.Type = Heron::LightType::Directional;
-        lc.CastShadows = true;
-        UpdateHierarchy();
+    connect(createMenu->addAction("Directional Sun"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Directional Sun", [this]() {
+            auto ent = m_Context->CreateEntity("Directional Sun");
+            auto& tr = ent.GetComponent<Heron::TransformComponent>();
+            tr.Rotation[0] = glm::radians(-45.0f);
+            tr.Rotation[1] = glm::radians(35.0f);
+            auto& lc = ent.AddComponent<Heron::LightComponent>();
+            lc.Type = Heron::LightType::Directional;
+            lc.CastShadows = true;
+        });
     });
-    connect(createMenu->addAction("Point Light"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("Point Light");
-        auto& lc = ent.AddComponent<Heron::LightComponent>();
-        lc.Type = Heron::LightType::Point;
-        UpdateHierarchy();
+    connect(createMenu->addAction("Point Light"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Point Light", [this]() {
+            auto ent = m_Context->CreateEntity("Point Light");
+            auto& lc = ent.AddComponent<Heron::LightComponent>();
+            lc.Type = Heron::LightType::Point;
+        });
     });
-    connect(createMenu->addAction("Environment & Fog"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("Environment");
-        auto& env = ent.AddComponent<Heron::EnvironmentComponent>();
-        env.FogEnabled = true;
-        UpdateHierarchy();
+    connect(createMenu->addAction("Environment & Fog"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Environment", [this]() {
+            auto ent = m_Context->CreateEntity("Environment");
+            auto& env = ent.AddComponent<Heron::EnvironmentComponent>();
+            env.FogEnabled = true;
+        });
     });
-    connect(createMenu->addAction("Terrain"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("Terrain");
-        auto& tc = ent.GetComponent<Heron::TransformComponent>();
-        tc.Translation[0] = -50.0f;
-        tc.Translation[2] = -50.0f;
-        auto& terrain = ent.AddComponent<Heron::TerrainComponent>();
-        terrain.TextureTiling = 12.0f;
-        UpdateHierarchy();
+    connect(createMenu->addAction("Terrain"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Terrain", [this]() {
+            auto ent = m_Context->CreateEntity("Terrain");
+            auto& tc = ent.GetComponent<Heron::TransformComponent>();
+            tc.Translation[0] = -50.0f;
+            tc.Translation[2] = -50.0f;
+            auto& terrain = ent.AddComponent<Heron::TerrainComponent>();
+            terrain.TextureTiling = 12.0f;
+        });
     });
-    connect(createMenu->addAction("Audio Source"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("AudioSource");
-        ent.AddComponent<Heron::AudioComponent>();
-        UpdateHierarchy();
+    connect(createMenu->addAction("Audio Source"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Audio Source", [this]() {
+            auto ent = m_Context->CreateEntity("AudioSource");
+            ent.AddComponent<Heron::AudioComponent>();
+        });
     });
-    connect(createMenu->addAction("UI Widget"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("UI Widget");
-        ent.AddComponent<Heron::UIWidgetComponent>();
-        UpdateHierarchy();
+    connect(createMenu->addAction("UI Widget"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create UI Widget", [this]() {
+            auto ent = m_Context->CreateEntity("UI Widget");
+            ent.AddComponent<Heron::UIWidgetComponent>();
+        });
     });
-    connect(createMenu->addAction("Particle Emitter"), &QAction::triggered, this, [this]() {
-        if (!m_Context) return;
-        auto ent = m_Context->CreateEntity("Particles");
-        ent.AddComponent<Heron::ParticleEmitterComponent>();
-        UpdateHierarchy();
+    connect(createMenu->addAction("Particle Emitter"), &QAction::triggered, this, [this, commitCreate]() {
+        commitCreate("Create Particle Emitter", [this]() {
+            auto ent = m_Context->CreateEntity("Particles");
+            ent.AddComponent<Heron::ParticleEmitterComponent>();
+        });
     });
     m_AddBtn->setMenu(createMenu);
 
@@ -208,10 +213,20 @@ SceneHierarchyPanel::SceneHierarchyPanel(QWidget* parent)
     connect(m_TreeWidget, &QTreeWidget::customContextMenuRequested, this, &SceneHierarchyPanel::ShowContextMenu);
 }
 
+void SceneHierarchyPanel::SetSceneRef(const Heron::Ref<Heron::Scene>& sceneRef)
+{
+    Heron::Ref<Heron::Scene> previousSceneRef = m_SceneRef;
+    m_SceneRef = sceneRef;
+    SetContext(sceneRef.get());
+    (void)previousSceneRef;
+}
+
 void SceneHierarchyPanel::SetContext(Heron::Scene* scene)
 {
     std::string previousSelectionTag = "";
-    if (m_SelectionContext) {
+    if (m_SelectionContext && m_Context && m_SelectionContext.GetScene() == m_Context
+        && m_Context->GetRegistry().valid((entt::entity)m_SelectionContext)
+        && m_SelectionContext.HasComponent<Heron::TagComponent>()) {
         previousSelectionTag = m_SelectionContext.GetComponent<Heron::TagComponent>().Tag;
     }
 
@@ -358,42 +373,53 @@ void SceneHierarchyPanel::ShowContextMenu(const QPoint& pos)
     QMenu* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
 
-    QAction* createEmptyAction = menu->addAction("Create Empty Entity");
-    connect(createEmptyAction, &QAction::triggered, this, [this]() {
-        m_Context->CreateEntity("Empty Entity");
+    auto commitMenuAction = [this](const QString& label, auto fn) {
+        if (!m_Context) return;
+        Heron::Ref<Heron::Scene> before = m_SceneRef ? Heron::Scene::Copy(m_SceneRef) : nullptr;
+        fn();
         UpdateHierarchy();
+        if (before) emit SceneMutationCommitted(label, before);
+    };
+
+    QAction* createEmptyAction = menu->addAction("Create Empty Entity");
+    connect(createEmptyAction, &QAction::triggered, this, [this, commitMenuAction]() {
+        commitMenuAction("Create Empty Entity", [this]() { m_Context->CreateEntity("Empty Entity"); });
     });
 
     QAction* createTerrainAction = menu->addAction("Create Terrain");
-    connect(createTerrainAction, &QAction::triggered, this, [this]() {
-        auto ent = m_Context->CreateEntity("Terrain");
-        auto& tc = ent.GetComponent<Heron::TransformComponent>();
-        tc.Translation[0] = -50.0f;
-        tc.Translation[2] = -50.0f;
-        auto& terrain = ent.AddComponent<Heron::TerrainComponent>();
-        terrain.TextureTiling = 12.0f;
-        UpdateHierarchy();
+    connect(createTerrainAction, &QAction::triggered, this, [this, commitMenuAction]() {
+        commitMenuAction("Create Terrain", [this]() {
+            auto ent = m_Context->CreateEntity("Terrain");
+            auto& tc = ent.GetComponent<Heron::TransformComponent>();
+            tc.Translation[0] = -50.0f;
+            tc.Translation[2] = -50.0f;
+            auto& terrain = ent.AddComponent<Heron::TerrainComponent>();
+            terrain.TextureTiling = 12.0f;
+        });
     });
 
     QAction* createAudioAction = menu->addAction("Create Audio Source");
-    connect(createAudioAction, &QAction::triggered, this, [this]() {
-        auto ent = m_Context->CreateEntity("AudioSource");
-        ent.AddComponent<Heron::AudioComponent>();
-        UpdateHierarchy();
+    connect(createAudioAction, &QAction::triggered, this, [this, commitMenuAction]() {
+        commitMenuAction("Create Audio Source", [this]() {
+            auto ent = m_Context->CreateEntity("AudioSource");
+            ent.AddComponent<Heron::AudioComponent>();
+        });
     });
 
     QAction* createUIWidgetAction = menu->addAction("Create UI Widget");
-    connect(createUIWidgetAction, &QAction::triggered, this, [this]() {
-        auto ent = m_Context->CreateEntity("UI Widget");
-        ent.AddComponent<Heron::UIWidgetComponent>();
-        UpdateHierarchy();
+    connect(createUIWidgetAction, &QAction::triggered, this, [this, commitMenuAction]() {
+        commitMenuAction("Create UI Widget", [this]() {
+            auto ent = m_Context->CreateEntity("UI Widget");
+            ent.AddComponent<Heron::UIWidgetComponent>();
+        });
     });
 
     QAction* createParticlesAction = menu->addAction("Create Particle Emitter");
-    connect(createParticlesAction, &QAction::triggered, this, [this]() {
-        auto ent = m_Context->CreateEntity("Particles");
-        ent.AddComponent<Heron::ParticleEmitterComponent>();
-        UpdateHierarchy();
+    connect(createParticlesAction, &QAction::triggered, this, [this, commitMenuAction]() {
+        commitMenuAction("Create Particle Emitter", [this]() {
+            auto ent = m_Context->CreateEntity("Particles");
+            ent.AddComponent<Heron::ParticleEmitterComponent>();
+        });
     });
 
     if (item) {
@@ -444,24 +470,28 @@ void SceneHierarchyPanel::ShowContextMenu(const QPoint& pos)
         connect(deleteAction, &QAction::triggered, this, [this, item]() {
             entt::entity entityID = (entt::entity)item->data(0, Qt::UserRole).toUInt();
             Heron::Entity entity{ entityID, m_Context };
-            
+            Heron::Ref<Heron::Scene> before = m_SceneRef ? Heron::Scene::Copy(m_SceneRef) : nullptr;
+
             m_Context->DestroyEntity(entity);
-            
+
             if (m_SelectionContext == entity) {
                 m_SelectionContext = {};
                 emit EntitySelected(m_SelectionContext);
             }
-            
+
             UpdateHierarchy();
+            if (before) emit SceneMutationCommitted("Delete Entity", before);
         });
 
         QAction* duplicateAction = menu->addAction("Duplicate Entity");
         connect(duplicateAction, &QAction::triggered, this, [this, item]() {
             entt::entity entityID = (entt::entity)item->data(0, Qt::UserRole).toUInt();
             Heron::Entity entity{ entityID, m_Context };
-            
+            Heron::Ref<Heron::Scene> before = m_SceneRef ? Heron::Scene::Copy(m_SceneRef) : nullptr;
+
             m_Context->DuplicateEntity(entity);
             UpdateHierarchy();
+            if (before) emit SceneMutationCommitted("Duplicate Entity", before);
         });
     }
 

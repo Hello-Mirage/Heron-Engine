@@ -73,6 +73,57 @@ namespace Heron {
 		UpdateView();
 	}
 
+	void EditorCamera::Move(const glm::vec3& worldDelta) {
+		m_Position += worldDelta;
+		UpdateView();
+	}
+
+	void EditorCamera::SetPosition(const glm::vec3& pos) {
+		m_Position = pos;
+		UpdateView();
+	}
+
+	void EditorCamera::SetAngles(float pitch, float yaw) {
+		m_Pitch = glm::clamp(pitch, -1.55f, 1.55f);
+		m_Yaw = yaw;
+		UpdateView();
+	}
+
+	void EditorCamera::FocusOn(const glm::vec3& target, float distance) {
+		float dist = glm::clamp(distance, 2.0f, 300.0f);
+		m_Position = target - GetForwardDirection() * dist;
+		UpdateView();
+	}
+
+	void EditorCamera::SetPreset(ViewPreset preset, const glm::vec3& focusTarget, float distance) {
+		float dist = glm::clamp(distance, 4.0f, 300.0f);
+		switch (preset) {
+			case ViewPreset::Top:
+				m_Pitch = 1.52f;
+				m_Yaw = 0.0f;
+				break;
+			case ViewPreset::Front:
+				m_Pitch = 0.0f;
+				m_Yaw = 0.0f;
+				break;
+			case ViewPreset::Right:
+				m_Pitch = 0.0f;
+				m_Yaw = -glm::half_pi<float>();
+				break;
+			case ViewPreset::Perspective:
+			default:
+				m_Pitch = 0.5f;
+				m_Yaw = 0.0f;
+				break;
+		}
+		m_Position = focusTarget - GetForwardDirection() * dist;
+		UpdateView();
+	}
+
+	void EditorCamera::SetFlySpeed(float speed) {
+		m_FlySpeed = glm::clamp(speed, 2.0f, 120.0f);
+	}
+
 	glm::vec3 EditorCamera::GetUpDirection() const {
 		return glm::rotate(GetOrientation(), glm::vec3(0.0f, 1.0f, 0.0f));
 	}

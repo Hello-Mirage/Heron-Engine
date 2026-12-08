@@ -38,16 +38,20 @@ namespace Heron {
 			LuaScriptEngine::DestroyEntity(Entity{ e, this });
 		}
 
+		if (!B3_IS_NULL(m_PhysicsWorld)) {
+			b3DestroyWorld(m_PhysicsWorld);
+			m_PhysicsWorld = b3_nullWorldId;
+		}
+
 		auto terrainView = m_Registry.view<TerrainComponent>();
 		for (auto e : terrainView) {
 			auto& terrain = terrainView.get<TerrainComponent>(e);
+			terrain.RuntimeBody = b3_nullBodyId;
 			if (terrain.RuntimeHeightField) {
 				b3DestroyHeightField(terrain.RuntimeHeightField);
 				terrain.RuntimeHeightField = nullptr;
 			}
 		}
-
-		b3DestroyWorld(m_PhysicsWorld);
 	}
 
 	template<typename Component>

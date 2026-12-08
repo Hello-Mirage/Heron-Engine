@@ -24,11 +24,14 @@ public:
     EditorWindow(QWidget *parent = nullptr);
     ~EditorWindow();
 
+    void OpenProjectDirectory(const QString& projectDir, const QString& sceneOverride = QString());
+    void OpenSceneFile(const QString& filepath);
     bool ExportGameToDirectory(const QString& exportDir, const QString& gameName);
 
 private slots:
     void OnNewProject();
     void OnOpenProject();
+    void OnOpenLauncher();
     void OnNewScene();
     void OnOpenScene();
     void OnSaveScene();
@@ -55,6 +58,11 @@ private:
 
     void LoadGameDLL();
     void UnloadGameDLL();
+    void PushTransformUndo(Heron::Entity entity,
+                           const glm::vec3& oldPos, const glm::vec3& oldRot, const glm::vec3& oldScale,
+                           const glm::vec3& newPos, const glm::vec3& newRot, const glm::vec3& newScale);
+    void PushSceneMutationUndo(const QString& label, Heron::Ref<Heron::Scene> beforeSnapshot);
+    void ApplySceneSnapshot(Heron::Ref<Heron::Scene> snapshot);
 
     ViewportWidget* m_Viewport;
     QTabBar* m_ViewTabBar;

@@ -12,6 +12,7 @@
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QKeyEvent>
+#include <QFocusEvent>
 #include <QMessageBox>
 #include <QOpenGLContext>
 #include <QLabel>
@@ -32,6 +33,7 @@
 #include <Heron/Renderer/Texture.h>
 #include <Heron/Audio/AudioSystem.h>
 #include <Heron/UI/UISystem.h>
+#include <Heron/Scripting/LuaScriptEngine.h>
 #include <cmath>
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/matrix_decompose.hpp>
@@ -188,6 +190,7 @@ void ViewportWidget::CreateMeshShader()
             vec3 N = normalize(v_Normal);
             vec3 V = normalize(u_CameraPos - v_WorldPos);
             vec4 texColor = texture(u_Texture, v_TexCoord);
+            if (texColor.a < 0.35) discard;
             vec3 albedo = texColor.rgb * u_Color.rgb;
 
             vec3 hemiAmbient = mix(u_AmbientColor * 0.65, u_AmbientColor * 1.15, N.y * 0.5 + 0.5) * u_AmbientIntensity;
@@ -1539,6 +1542,17 @@ void ViewportWidget::RenderEntities()
             vkShader->BuildPipeline(pass, vaoToBind->GetVertexBuffers()[0]->GetLayout(), true, false);
         }
 
+        if (!mesh.Texture && !mesh.TexturePath.empty()) {
+            auto texIt = m_MeshTextureCache.find(mesh.TexturePath);
+            if (texIt != m_MeshTextureCache.end()) {
+                mesh.Texture = texIt->second;
+            } else {
+                auto loaded = Heron::Texture2D::Create(mesh.TexturePath);
+                m_MeshTextureCache[mesh.TexturePath] = loaded;
+                mesh.Texture = loaded;
+            }
+        }
+
         if (mesh.Texture && mesh.Texture->GetWidth() > 0) {
             mesh.Texture->Bind(0);
         } else if (m_WhiteTexture) {
@@ -1550,8 +1564,13 @@ void ViewportWidget::RenderEntities()
             vaoToBind->Bind();
             if (Heron::RendererAPI::GetAPI() == Heron::RendererAPI::API::Vulkan) {
                 std::static_pointer_cast<Heron::VulkanShader>(m_MeshShader)->Bind();
+            } else if (mesh.Type == Heron::PrimitiveType::Custom) {
+                glDisable(GL_CULL_FACE);
             }
             Heron::RenderCommand::DrawIndexed(vaoToBind);
+            if (Heron::RendererAPI::GetAPI() != Heron::RendererAPI::API::Vulkan && mesh.Type == Heron::PrimitiveType::Custom) {
+                glEnable(GL_CULL_FACE);
+            }
         }
     }
 }
@@ -1650,13 +1669,10 @@ void ViewportWidget::paintGL()
 							float aspect = (height() > 0) ? ((float)width() / (float)height()) : 1.0f;
 							projection = glm::perspective(glm::radians(camera.FOV), aspect, camera.NearClip, camera.FarClip);
 							
-							glm::mat4 model = glm::mat4(1.0f);
-							model = glm::translate(model, glm::vec3(transform.Translation[0], transform.Translation[1], transform.Translation[2]));
-							model = glm::rotate(model, transform.Rotation[0], glm::vec3(1, 0, 0));
-							model = glm::rotate(model, transform.Rotation[1], glm::vec3(0, 1, 0));
-							model = glm::rotate(model, transform.Rotation[2], glm::vec3(0, 0, 1));
-							
-							view = glm::inverse(model);
+							Heron::Entity ce{ camEnt, m_ActiveScene.get() };
+							glm::vec3 sc, tr, sk; glm::quat rot; glm::vec4 persp;
+							glm::decompose(ce.GetWorldTransform(), sc, rot, tr, sk, persp);
+							view = glm::inverse(glm::translate(glm::mat4(1.0f), tr) * glm::mat4_cast(rot));
 							break;
 						}
 					}
@@ -1959,8 +1975,10 @@ void ViewportWidget::SetSceneState(SceneState state)
         return;
 
     m_SceneState = state;
+    Heron::Ref<Heron::Scene> previousActiveScene = m_ActiveScene;
 
     if (m_SceneState == SceneState::Play) {
+        Heron::LuaScriptEngine::ClearGameState();
         HRN_CORE_INFO("Copying Editor Scene to Active Scene...");
         m_EditorScene = m_ActiveScene;
         m_ActiveScene = Heron::Scene::Copy(m_EditorScene);
@@ -1984,6 +2002,8 @@ void ViewportWidget::SetSceneState(SceneState state)
             m_ScoreLabel->hide();
         }
     } else {
+        Heron::LuaScriptEngine::ClearGameState();
+        Heron::Input::SetCursorMode(Heron::CursorMode::Normal);
         // Stop all music when leaving Play mode
         if (m_ActiveScene) {
             auto& reg = m_ActiveScene->GetRegistry();
@@ -2053,6 +2073,26 @@ void ViewportWidget::updateGameLoop()
             }
         } else {
             m_ActiveScene->OnUpdateEditor(0.016f);
+
+            // Smooth RMB + WASD/QE Editor Fly Camera in Scene View
+            if (m_ViewMode == ViewMode::Scene && m_RightMouseDown && !m_PressedKeys.isEmpty()) {
+                float speed = m_Camera.GetFlySpeed();
+                if (m_PressedKeys.contains(Qt::Key_Shift)) speed *= 2.5f;
+                if (m_PressedKeys.contains(Qt::Key_Control)) speed *= 0.35f;
+                float step = speed * 0.016f;
+                glm::vec3 move(0.0f);
+                if (m_PressedKeys.contains(Qt::Key_W) || m_PressedKeys.contains(Qt::Key_Up))    move += m_Camera.GetForwardDirection() * step;
+                if (m_PressedKeys.contains(Qt::Key_S) || m_PressedKeys.contains(Qt::Key_Down))  move -= m_Camera.GetForwardDirection() * step;
+                if (m_PressedKeys.contains(Qt::Key_D) || m_PressedKeys.contains(Qt::Key_Right)) move += m_Camera.GetRightDirection() * step;
+                if (m_PressedKeys.contains(Qt::Key_A) || m_PressedKeys.contains(Qt::Key_Left))  move -= m_Camera.GetRightDirection() * step;
+                if (m_PressedKeys.contains(Qt::Key_E)) move += glm::vec3(0.0f, 1.0f, 0.0f) * step;
+                if (m_PressedKeys.contains(Qt::Key_Q)) move -= glm::vec3(0.0f, 1.0f, 0.0f) * step;
+                if (glm::length(move) > 0.0f) {
+                    m_Camera.Move(move);
+                    m_RightClickDragged = true;
+                }
+            }
+
             if (m_ViewMode == ViewMode::Game) {
                 auto uiView = m_ActiveScene->GetRegistry().view<Heron::UIWidgetComponent>();
                 for (auto e : uiView) {
@@ -2085,6 +2125,16 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
 {
     QMenu menu(this);
 
+    if (m_SelectedEntity && m_SceneState == SceneState::Edit) {
+        QAction* focusAction = menu.addAction("Focus Selected (F)");
+        QAction* dupAction = menu.addAction("Duplicate Selected (Ctrl+D)");
+        QAction* delAction = menu.addAction("Delete Selected (Del)");
+        connect(focusAction, &QAction::triggered, this, &ViewportWidget::FocusSelectedEntity);
+        connect(dupAction, &QAction::triggered, this, &ViewportWidget::DuplicateSelectedEntity);
+        connect(delAction, &QAction::triggered, this, &ViewportWidget::DeleteSelectedEntity);
+        menu.addSeparator();
+    }
+
     QAction* cubeAction = menu.addAction("Add Cube");
     QAction* planeAction = menu.addAction("Add Plane");
     QAction* cylinderAction = menu.addAction("Add Cylinder");
@@ -2101,22 +2151,27 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
     connect(planeAction, &QAction::triggered, this, &ViewportWidget::spawnPlane);
     connect(cylinderAction, &QAction::triggered, this, &ViewportWidget::spawnCylinder);
     connect(uiAction, &QAction::triggered, this, [this]() {
+        auto before = Heron::Scene::Copy(m_ActiveScene);
         m_SpawnCounter++;
         auto entity = m_ActiveScene->CreateEntity("HUD_Widget_" + std::to_string(m_SpawnCounter));
         entity.AddComponent<Heron::UIWidgetComponent>();
         m_SelectedEntity = entity;
+        emit SceneMutationCommitted("Create UI Widget", before);
         emit EntitySpawned();
         emit EntitySelected(entity);
     });
     connect(audioAction, &QAction::triggered, this, [this]() {
+        auto before = Heron::Scene::Copy(m_ActiveScene);
         m_SpawnCounter++;
         auto entity = m_ActiveScene->CreateEntity("AudioSource_" + std::to_string(m_SpawnCounter));
         entity.AddComponent<Heron::AudioComponent>();
         m_SelectedEntity = entity;
+        emit SceneMutationCommitted("Create Audio Source", before);
         emit EntitySpawned();
         emit PropertiesChanged();
     });
     connect(terrainAction, &QAction::triggered, this, [this]() {
+        auto before = Heron::Scene::Copy(m_ActiveScene);
         m_SpawnCounter++;
         auto entity = m_ActiveScene->CreateEntity("Terrain_" + std::to_string(m_SpawnCounter));
         auto& tc = entity.GetComponent<Heron::TransformComponent>();
@@ -2128,19 +2183,23 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
         terrain.Resolution = 100;
         terrain.TextureTiling = 12.0f;
         m_SelectedEntity = entity;
+        emit SceneMutationCommitted("Create Terrain", before);
         emit EntitySpawned();
         emit PropertiesChanged();
     });
     connect(sphereAction, &QAction::triggered, this, [this]() {
+        auto before = Heron::Scene::Copy(m_ActiveScene);
         m_SpawnCounter++;
         auto entity = m_ActiveScene->CreateEntity("Sphere_" + std::to_string(m_SpawnCounter));
         auto& mesh = entity.AddComponent<Heron::MeshComponent>(Heron::PrimitiveType::Sphere);
         mesh.Color[0] = 0.55f; mesh.Color[1] = 0.65f; mesh.Color[2] = 0.8f; mesh.Color[3] = 1.0f;
         m_SelectedEntity = entity;
+        emit SceneMutationCommitted("Create Sphere", before);
         emit EntitySpawned();
         emit PropertiesChanged();
     });
     connect(cameraAction, &QAction::triggered, this, [this]() {
+        auto before = Heron::Scene::Copy(m_ActiveScene);
         m_SpawnCounter++;
         auto entity = m_ActiveScene->CreateEntity("Camera_" + std::to_string(m_SpawnCounter));
         
@@ -2163,11 +2222,16 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
         transform.Rotation[1] = -m_Camera.GetYaw();    // Yaw (Y rotation)
         transform.Rotation[2] = 0.0f;                   // No roll
         
+        m_SelectedEntity = entity;
+        emit SceneMutationCommitted("Create Camera", before);
         emit EntitySpawned();
+        emit EntitySelected(entity);
     });
     connect(emptyAction, &QAction::triggered, this, [this]() {
+        auto before = Heron::Scene::Copy(m_ActiveScene);
         m_SpawnCounter++;
         m_SelectedEntity = m_ActiveScene->CreateEntity("Empty_" + std::to_string(m_SpawnCounter));
+        emit SceneMutationCommitted("Create Empty Entity", before);
         emit EntitySpawned();
         emit PropertiesChanged();
     });
@@ -2177,35 +2241,173 @@ void ViewportWidget::ShowContextMenu(const QPoint& pos)
 
 void ViewportWidget::spawnCube()
 {
+    auto before = Heron::Scene::Copy(m_ActiveScene);
     m_SpawnCounter++;
     auto entity = m_ActiveScene->CreateEntity("Cube_" + std::to_string(m_SpawnCounter));
     auto& mesh = entity.AddComponent<Heron::MeshComponent>(Heron::PrimitiveType::Cube);
     mesh.Color[0] = 0.6f; mesh.Color[1] = 0.65f; mesh.Color[2] = 0.75f; mesh.Color[3] = 1.0f;
     m_SelectedEntity = entity;
+    emit SceneMutationCommitted("Create Cube", before);
     emit EntitySpawned();
     emit PropertiesChanged();
 }
 
 void ViewportWidget::spawnPlane()
 {
+    auto before = Heron::Scene::Copy(m_ActiveScene);
     m_SpawnCounter++;
     auto entity = m_ActiveScene->CreateEntity("Plane_" + std::to_string(m_SpawnCounter));
     auto& mesh = entity.AddComponent<Heron::MeshComponent>(Heron::PrimitiveType::Plane);
     mesh.Color[0] = 0.45f; mesh.Color[1] = 0.55f; mesh.Color[2] = 0.45f; mesh.Color[3] = 1.0f;
     m_SelectedEntity = entity;
+    emit SceneMutationCommitted("Create Plane", before);
     emit EntitySpawned();
     emit PropertiesChanged();
 }
 
 void ViewportWidget::spawnCylinder()
 {
+    auto before = Heron::Scene::Copy(m_ActiveScene);
     m_SpawnCounter++;
     auto entity = m_ActiveScene->CreateEntity("Cylinder_" + std::to_string(m_SpawnCounter));
     auto& mesh = entity.AddComponent<Heron::MeshComponent>(Heron::PrimitiveType::Cylinder);
     mesh.Color[0] = 0.7f; mesh.Color[1] = 0.5f; mesh.Color[2] = 0.4f; mesh.Color[3] = 1.0f;
     m_SelectedEntity = entity;
+    emit SceneMutationCommitted("Create Cylinder", before);
     emit EntitySpawned();
     emit PropertiesChanged();
+}
+
+void ViewportWidget::CancelActiveDrags()
+{
+    m_GizmoDragging = false;
+    m_ActiveGizmoAxis = -1;
+    m_TerrainBrushing = false;
+    m_RightMouseDown = false;
+    m_PressedKeys.clear();
+}
+
+void ViewportWidget::FocusSelectedEntity()
+{
+    if (!m_ActiveScene || !m_SelectedEntity || !m_SelectedEntity.HasComponent<Heron::TransformComponent>()) return;
+
+    glm::mat4 world = m_SelectedEntity.GetWorldTransform();
+    glm::vec3 target(world[3]);
+    float dist = 10.0f;
+
+    if (m_SelectedEntity.HasComponent<Heron::TerrainComponent>()) {
+        auto& tc = m_SelectedEntity.GetComponent<Heron::TerrainComponent>();
+        target += glm::vec3(tc.Size * 0.5f, tc.HeightScale * 0.25f, tc.Size * 0.5f);
+        dist = std::max(25.0f, tc.Size * 0.75f);
+    } else {
+        auto& tr = m_SelectedEntity.GetComponent<Heron::TransformComponent>();
+        float maxScale = std::max({ std::abs(tr.Scale[0]), std::abs(tr.Scale[1]), std::abs(tr.Scale[2]), 1.0f });
+        dist = glm::clamp(maxScale * 4.5f, 6.0f, 65.0f);
+    }
+
+    m_Camera.FocusOn(target, dist);
+    update();
+}
+
+void ViewportWidget::SetCameraPreset(Heron::EditorCamera::ViewPreset preset)
+{
+    glm::vec3 target(0.0f);
+    float dist = 28.0f;
+    if (m_ActiveScene && m_SelectedEntity && m_SelectedEntity.HasComponent<Heron::TransformComponent>()) {
+        target = glm::vec3(m_SelectedEntity.GetWorldTransform()[3]);
+        if (m_SelectedEntity.HasComponent<Heron::TerrainComponent>()) {
+            auto& tc = m_SelectedEntity.GetComponent<Heron::TerrainComponent>();
+            target += glm::vec3(tc.Size * 0.5f, 0.0f, tc.Size * 0.5f);
+            dist = std::max(40.0f, tc.Size * 0.85f);
+        } else {
+            dist = 14.0f;
+        }
+    }
+    m_Camera.SetPreset(preset, target, dist);
+    update();
+}
+
+void ViewportWidget::AlignViewToSelectedCamera()
+{
+    if (!m_ActiveScene) return;
+    Heron::Entity camEnt;
+    if (m_SelectedEntity && m_SelectedEntity.HasComponent<Heron::CameraComponent>()) {
+        camEnt = m_SelectedEntity;
+    } else {
+        auto camView = m_ActiveScene->GetRegistry().view<Heron::CameraComponent>();
+        for (auto e : camView) {
+            if (camView.get<Heron::CameraComponent>(e).Primary) {
+                camEnt = Heron::Entity{ e, m_ActiveScene.get() };
+                break;
+            }
+        }
+    }
+    if (!camEnt || !camEnt.HasComponent<Heron::TransformComponent>()) return;
+
+    glm::vec3 sc, tr, sk; glm::quat rot; glm::vec4 persp;
+    glm::decompose(camEnt.GetWorldTransform(), sc, rot, tr, sk, persp);
+    glm::vec3 euler = glm::eulerAngles(rot);
+    m_Camera.SetPosition(tr);
+    m_Camera.SetAngles(-euler.x, -euler.y);
+    update();
+}
+
+void ViewportWidget::AlignSelectedCameraToView()
+{
+    if (!m_ActiveScene) return;
+    Heron::Entity camEnt;
+    if (m_SelectedEntity && m_SelectedEntity.HasComponent<Heron::CameraComponent>()) {
+        camEnt = m_SelectedEntity;
+    } else {
+        auto camView = m_ActiveScene->GetRegistry().view<Heron::CameraComponent>();
+        for (auto e : camView) {
+            if (camView.get<Heron::CameraComponent>(e).Primary) {
+                camEnt = Heron::Entity{ e, m_ActiveScene.get() };
+                break;
+            }
+        }
+    }
+    if (!camEnt || !camEnt.HasComponent<Heron::TransformComponent>()) return;
+
+    auto before = Heron::Scene::Copy(m_ActiveScene);
+    auto& tc = camEnt.GetComponent<Heron::TransformComponent>();
+    glm::vec3 camPos = m_Camera.GetPosition();
+    tc.Translation[0] = camPos.x;
+    tc.Translation[1] = camPos.y;
+    tc.Translation[2] = camPos.z;
+    tc.Rotation[0] = -m_Camera.GetPitch();
+    tc.Rotation[1] = -m_Camera.GetYaw();
+    tc.Rotation[2] = 0.0f;
+
+    emit SceneMutationCommitted("Align Camera to View", before);
+    emit PropertiesChanged();
+    update();
+}
+
+void ViewportWidget::DeleteSelectedEntity()
+{
+    if (!m_ActiveScene || !m_SelectedEntity || m_SceneState != SceneState::Edit) return;
+    auto before = Heron::Scene::Copy(m_ActiveScene);
+    m_ActiveScene->DestroyEntity(m_SelectedEntity);
+    m_SelectedEntity = {};
+    emit SceneMutationCommitted("Delete Entity", before);
+    emit EntitySpawned();
+    emit EntitySelected(m_SelectedEntity);
+    update();
+}
+
+void ViewportWidget::DuplicateSelectedEntity()
+{
+    if (!m_ActiveScene || !m_SelectedEntity || m_SceneState != SceneState::Edit) return;
+    auto before = Heron::Scene::Copy(m_ActiveScene);
+    Heron::Entity dup = m_ActiveScene->DuplicateEntity(m_SelectedEntity);
+    if (dup) {
+        m_SelectedEntity = dup;
+        emit SceneMutationCommitted("Duplicate Entity", before);
+        emit EntitySpawned();
+        emit EntitySelected(dup);
+        update();
+    }
 }
 
 // ============================================================
@@ -2233,6 +2435,9 @@ void ViewportWidget::mousePressEvent(QMouseEvent* event)
 
     m_LastMousePosition = event->position();
     m_RightClickDragged = false;
+    if (event->button() == Qt::RightButton) {
+        m_RightMouseDown = true;
+    }
     setFocus();
 
     if (event->button() == Qt::LeftButton && m_GizmoMode != GizmoMode::None && m_SelectedEntity && !(event->modifiers() & Qt::AltModifier)) {
@@ -2250,10 +2455,30 @@ void ViewportWidget::mousePressEvent(QMouseEvent* event)
         }
     }
 
-    // Terrain Sculpting / Painting / Grass Laying
-    if (event->button() == Qt::LeftButton && ApplyTerrainBrush((int)event->position().x(), (int)event->position().y())) {
-        return; // Consume event
+    // Terrain Sculpting / Painting / Grass Laying (snapshot state for Undo)
+#ifndef HERON_RUNTIME_ONLY
+    if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier) &&
+        m_SelectedEntity && m_SelectedEntity.HasComponent<Heron::TerrainComponent>() &&
+        m_TerrainEditorPanel && m_TerrainEditorPanel->isVisible()) {
+        auto& terrain = m_SelectedEntity.GetComponent<Heron::TerrainComponent>();
+        if (!m_TerrainBrushing) {
+            m_BrushEntityId = (entt::entity)m_SelectedEntity;
+            m_BrushEntityTag = m_SelectedEntity.HasComponent<Heron::TagComponent>()
+                ? m_SelectedEntity.GetComponent<Heron::TagComponent>().Tag : "";
+            m_BrushStartHeights = terrain.RuntimeHeightData;
+            m_BrushStartSplat = terrain.SplatmapData;
+            m_BrushStartGrass = terrain.GrassInstances;
+            m_TerrainBrushing = true;
+        }
+        if (ApplyTerrainBrush((int)event->position().x(), (int)event->position().y())) {
+            return; // Consume event
+        }
+        m_TerrainBrushing = false;
+        m_BrushStartHeights.clear();
+        m_BrushStartSplat.clear();
+        m_BrushStartGrass.clear();
     }
+#endif
 
     // Viewport Click-to-Select (Ray Picking)
     if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier)) {
@@ -2331,6 +2556,30 @@ void ViewportWidget::mouseReleaseEvent(QMouseEvent* event)
         }
         m_GizmoDragging = false;
         m_ActiveGizmoAxis = -1;
+    }
+
+    if (m_TerrainBrushing && event->button() == Qt::LeftButton) {
+        if (m_ActiveScene && m_ActiveScene->GetRegistry().valid(m_BrushEntityId)) {
+            Heron::Entity ent{ m_BrushEntityId, m_ActiveScene.get() };
+            if (ent.HasComponent<Heron::TerrainComponent>()) {
+                auto& terrain = ent.GetComponent<Heron::TerrainComponent>();
+                if (terrain.RuntimeHeightData != m_BrushStartHeights ||
+                    terrain.SplatmapData != m_BrushStartSplat ||
+                    terrain.GrassInstances.size() != m_BrushStartGrass.size()) {
+                    emit TerrainStrokeCommitted(m_BrushEntityId, m_BrushEntityTag,
+                                                std::move(m_BrushStartHeights), std::move(m_BrushStartSplat), std::move(m_BrushStartGrass),
+                                                terrain.RuntimeHeightData, terrain.SplatmapData, terrain.GrassInstances);
+                }
+            }
+        }
+        m_TerrainBrushing = false;
+        m_BrushStartHeights.clear();
+        m_BrushStartSplat.clear();
+        m_BrushStartGrass.clear();
+    }
+
+    if (event->button() == Qt::RightButton) {
+        m_RightMouseDown = false;
     }
 
     // Show context menu only if right-click released without dragging
@@ -2468,15 +2717,45 @@ void ViewportWidget::wheelEvent(QWheelEvent* event)
     if (m_ViewMode == ViewMode::Game) return;
 
     float delta = event->angleDelta().y() * 0.01f;
-    m_Camera.MouseZoom(delta);
+    if (m_RightMouseDown) {
+        float factor = (delta > 0.0f) ? 1.15f : 0.87f;
+        m_Camera.SetFlySpeed(m_Camera.GetFlySpeed() * factor);
+    } else {
+        m_Camera.MouseZoom(delta);
+    }
     event->accept();
     update();
 }
 
 void ViewportWidget::keyPressEvent(QKeyEvent* event)
 {
+    m_PressedKeys.insert(event->key());
+
     if (m_ViewMode == ViewMode::Game) {
         QOpenGLWidget::keyPressEvent(event);
+        return;
+    }
+
+    if (m_RightMouseDown) {
+        // Consume WASD/QE when flying with RMB held so gizmo mode does not change
+        if (event->key() == Qt::Key_Q || event->key() == Qt::Key_W || event->key() == Qt::Key_E ||
+            event->key() == Qt::Key_R || event->key() == Qt::Key_A || event->key() == Qt::Key_S ||
+            event->key() == Qt::Key_D) {
+            event->accept();
+            return;
+        }
+    }
+
+    if (event->key() == Qt::Key_F && m_SceneState == SceneState::Edit) {
+        FocusSelectedEntity();
+        return;
+    }
+    if (event->key() == Qt::Key_Delete && m_SceneState == SceneState::Edit) {
+        DeleteSelectedEntity();
+        return;
+    }
+    if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_D && m_SceneState == SceneState::Edit) {
+        DuplicateSelectedEntity();
         return;
     }
 
@@ -2499,6 +2778,19 @@ void ViewportWidget::keyPressEvent(QKeyEvent* event)
     } else {
         QOpenGLWidget::keyPressEvent(event);
     }
+}
+
+void ViewportWidget::keyReleaseEvent(QKeyEvent* event)
+{
+    m_PressedKeys.remove(event->key());
+    QOpenGLWidget::keyReleaseEvent(event);
+}
+
+void ViewportWidget::focusOutEvent(QFocusEvent* event)
+{
+    m_PressedKeys.clear();
+    m_RightMouseDown = false;
+    QOpenGLWidget::focusOutEvent(event);
 }
 
 void ViewportWidget::dragEnterEvent(QDragEnterEvent* event)
@@ -2526,6 +2818,7 @@ void ViewportWidget::dropEvent(QDropEvent* event)
     }
 
     if (ext == "heronprefab") {
+        auto before = Heron::Scene::Copy(m_ActiveScene);
         glm::vec3 rayOrigin, rayDir;
         ScreenToWorldRay(dropPos.x(), dropPos.y(), rayOrigin, rayDir);
         glm::vec3 spawnPos(0.0f);
@@ -2538,6 +2831,7 @@ void ViewportWidget::dropEvent(QDropEvent* event)
         Heron::Entity spawned = serializer.InstantiatePrefab(filePath.toStdString(), spawnPos.x, spawnPos.y, spawnPos.z, true);
         if (spawned) {
             m_SelectedEntity = spawned;
+            emit SceneMutationCommitted("Instantiate Prefab", before);
             emit EntitySpawned();
             emit EntitySelected(spawned);
             update();
@@ -2547,6 +2841,7 @@ void ViewportWidget::dropEvent(QDropEvent* event)
     }
 
     if (ext == "obj") {
+        auto before = Heron::Scene::Copy(m_ActiveScene);
         glm::vec3 rayOrigin, rayDir;
         ScreenToWorldRay(dropPos.x(), dropPos.y(), rayOrigin, rayDir);
         glm::vec3 spawnPos(0.0f);
@@ -2564,6 +2859,7 @@ void ViewportWidget::dropEvent(QDropEvent* event)
         mc.ModelPath = filePath.toStdString();
 
         m_SelectedEntity = entity;
+        emit SceneMutationCommitted("Import Mesh", before);
         emit EntitySpawned();
         emit EntitySelected(entity);
         update();

@@ -33,6 +33,7 @@ desktop.ini
 
 # CMake / Build
 build/
+build-mingw/
 bin/
 bin-int/
 lib/
@@ -43,6 +44,34 @@ Makefile
 cmake_install.cmake
 install_manifest.txt
 compile_commands.json
+heron_crash_log.txt
+stdout.log
+stderr.log
 
-# User projects
+# User projects & local showcase assets (keep Rally Car showcase tracked)
 game/
+assets/models/
+assets/save_data.yaml
+assets/scenes/FPSArena.heron
+assets/scenes/FPSGame.heron
+assets/scenes/ForestFPS.heron
+assets/scenes/PlatformerGame.heron
+assets/scripts/fps_controller.lua
+assets/scripts/fps_enemy.lua
+assets/scripts/fps_forest_enemy.lua
+assets/scripts/fps_forest_player.lua
+assets/scripts/fps_player.lua
+assets/scripts/moving_platform.lua
+assets/scripts/platformer_controller.lua
+assets/scripts/target_bot.lua
+assets/textures/ak74m.png
+assets/textures/forest_heightmap.png
+assets/textures/fps_arms.png
+assets/textures/melaleuca_bark.png
+assets/textures/melaleuca_leaf.png
+assets/audio/blaster.wav
+assets/audio/damage.wav
+assets/audio/enemy_shot.wav
+assets/audio/gem.wav
+assets/audio/rail.wav
+assets/audio/wave_clear.wav

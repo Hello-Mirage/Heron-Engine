@@ -15,8 +15,13 @@ extern "C" {
 }
 
 #include <glm/glm.hpp>
+#include <yaml-cpp/yaml.h>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <unordered_map>
 
 namespace Heron {
 
@@ -73,11 +78,98 @@ namespace Heron {
     }
 
     // --- Input ---
+    static bool s_CursorLockedState = false;
+
     static int Lua_InputIsKeyPressed(lua_State* L) {
         const char* keyName = luaL_checkstring(L, 1);
         int code = ParseKeyCode(keyName);
         lua_pushboolean(L, (code >= 0) ? Input::IsKeyPressed(code) : false);
         return 1;
+    }
+
+    static int Lua_InputIsMousePressed(lua_State* L) {
+        int btn = 0;
+        if (lua_isnumber(L, 1)) {
+            btn = (int)lua_tointeger(L, 1);
+        } else if (lua_isstring(L, 1)) {
+            std::string s(lua_tostring(L, 1));
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::toupper(c); });
+            if (s == "RIGHT" || s == "1") btn = 1;
+            else if (s == "MIDDLE" || s == "2") btn = 2;
+            else btn = 0;
+        }
+        lua_pushboolean(L, Input::IsMouseButtonPressed(btn));
+        return 1;
+    }
+
+    static int Lua_InputGetMousePosition(lua_State* L) {
+        auto [mx, my] = Input::GetMousePosition();
+        lua_pushnumber(L, mx);
+        lua_pushnumber(L, my);
+        return 2;
+    }
+
+    static int Lua_InputGetMouseDelta(lua_State* L) {
+        auto [mx, my] = Input::GetMousePosition();
+        lua_getfield(L, LUA_REGISTRYINDEX, "HeronMouseInit");
+        bool init = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+
+        if (!init) {
+            lua_pushboolean(L, 1);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronMouseInit");
+            lua_pushnumber(L, mx);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseX");
+            lua_pushnumber(L, my);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseY");
+            lua_pushnumber(L, 0.0);
+            lua_pushnumber(L, 0.0);
+            return 2;
+        }
+
+        lua_getfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseX");
+        double prevX = lua_tonumber(L, -1);
+        lua_pop(L, 1);
+        lua_getfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseY");
+        double prevY = lua_tonumber(L, -1);
+        lua_pop(L, 1);
+
+        double dx = mx - prevX;
+        double dy = my - prevY;
+
+        if (s_CursorLockedState) {
+            double cx = 640.0, cy = 360.0;
+            Input::SetMousePosition((float)cx, (float)cy);
+            lua_pushnumber(L, cx);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseX");
+            lua_pushnumber(L, cy);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseY");
+        } else {
+            lua_pushnumber(L, mx);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseX");
+            lua_pushnumber(L, my);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseY");
+        }
+
+        lua_pushnumber(L, dx);
+        lua_pushnumber(L, dy);
+        return 2;
+    }
+
+    static int Lua_InputSetCursorLocked(lua_State* L) {
+        bool locked = lua_toboolean(L, 1) != 0;
+        s_CursorLockedState = locked;
+        Input::SetCursorMode(locked ? CursorMode::Locked : CursorMode::Normal);
+        if (locked) {
+            Input::SetMousePosition(640.0f, 360.0f);
+            lua_pushboolean(L, 1);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronMouseInit");
+            lua_pushnumber(L, 640.0);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseX");
+            lua_pushnumber(L, 360.0);
+            lua_setfield(L, LUA_REGISTRYINDEX, "HeronPrevMouseY");
+        }
+        return 0;
     }
 
     // --- Transform ---
@@ -136,6 +228,17 @@ namespace Heron {
             tc.Rotation[0] = glm::radians((float)luaL_checknumber(L, 1));
             tc.Rotation[1] = glm::radians((float)luaL_checknumber(L, 2));
             tc.Rotation[2] = glm::radians((float)luaL_checknumber(L, 3));
+        }
+        return 0;
+    }
+
+    static int Lua_TransformSetScale(lua_State* L) {
+        Entity ent = GetBoundEntity(L);
+        if (ent && ent.HasComponent<TransformComponent>()) {
+            auto& tc = ent.GetComponent<TransformComponent>();
+            tc.Scale[0] = (float)luaL_checknumber(L, 1);
+            tc.Scale[1] = (float)luaL_checknumber(L, 2);
+            tc.Scale[2] = (float)luaL_checknumber(L, 3);
         }
         return 0;
     }
@@ -352,6 +455,23 @@ namespace Heron {
         return 3;
     }
 
+    static int Lua_SceneGetEntityWorldPos(lua_State* L) {
+        Entity self = GetBoundEntity(L);
+        const char* name = luaL_checkstring(L, 1);
+        if (self) {
+            Entity target = self.GetScene()->FindEntityByName(name);
+            if (target && target.HasComponent<TransformComponent>()) {
+                glm::mat4 world = target.GetWorldTransform();
+                lua_pushnumber(L, world[3][0]);
+                lua_pushnumber(L, world[3][1]);
+                lua_pushnumber(L, world[3][2]);
+                return 3;
+            }
+        }
+        lua_pushnumber(L, 0); lua_pushnumber(L, 0); lua_pushnumber(L, 0);
+        return 3;
+    }
+
     static int Lua_SceneDistanceTo(lua_State* L) {
         Entity self = GetBoundEntity(L);
         const char* name = luaL_checkstring(L, 1);
@@ -479,6 +599,23 @@ namespace Heron {
                 tc.Rotation[0] = rx;
                 tc.Rotation[1] = ry;
                 tc.Rotation[2] = rz;
+            }
+        }
+        return 0;
+    }
+
+    static int Lua_SceneSetEntityColor(lua_State* L) {
+        Entity self = GetBoundEntity(L);
+        const char* name = luaL_checkstring(L, 1);
+        float r = (float)luaL_checknumber(L, 2);
+        float g = (float)luaL_checknumber(L, 3);
+        float b = (float)luaL_checknumber(L, 4);
+        float a = (float)luaL_optnumber(L, 5, 1.0);
+        if (self) {
+            Entity target = self.GetScene()->FindEntityByName(name);
+            if (target && target.HasComponent<MeshComponent>()) {
+                auto& mc = target.GetComponent<MeshComponent>();
+                mc.Color[0] = r; mc.Color[1] = g; mc.Color[2] = b; mc.Color[3] = a;
             }
         }
         return 0;
@@ -826,6 +963,203 @@ namespace Heron {
         return 0;
     }
 
+    // --- Save Data (persistent YAML store) ---
+    static std::string GetSaveFilePath()
+    {
+        if (std::filesystem::exists("assets")) return "assets/save_data.yaml";
+        return "save_data.yaml";
+    }
+
+    static YAML::Node LoadSaveRoot()
+    {
+        std::string path = GetSaveFilePath();
+        if (std::filesystem::exists(path)) {
+            try {
+                YAML::Node n = YAML::LoadFile(path);
+                if (n && n.IsMap()) return n;
+            } catch (...) {}
+        }
+        return YAML::Node(YAML::NodeType::Map);
+    }
+
+    static void WriteSaveRoot(const YAML::Node& root)
+    {
+        std::ofstream fout(GetSaveFilePath());
+        if (fout.is_open()) {
+            fout << root;
+        }
+    }
+
+    static int Lua_Save_Set(lua_State* L) {
+        const char* key = luaL_checkstring(L, 1);
+        YAML::Node root = LoadSaveRoot();
+        if (lua_isboolean(L, 2)) {
+            YAML::Node entry;
+            entry["type"] = "bool";
+            entry["val"] = (bool)(lua_toboolean(L, 2) != 0);
+            root[key] = entry;
+        } else if (lua_isnumber(L, 2)) {
+            YAML::Node entry;
+            entry["type"] = "num";
+            entry["val"] = (double)lua_tonumber(L, 2);
+            root[key] = entry;
+        } else {
+            YAML::Node entry;
+            entry["type"] = "str";
+            entry["val"] = std::string(luaL_optstring(L, 2, ""));
+            root[key] = entry;
+        }
+        WriteSaveRoot(root);
+        return 0;
+    }
+
+    static int Lua_Save_Get(lua_State* L) {
+        const char* key = luaL_checkstring(L, 1);
+        YAML::Node root = LoadSaveRoot();
+        YAML::Node entry = root[key];
+        if (entry && entry.IsMap() && entry["val"]) {
+            std::string t = entry["type"] ? entry["type"].as<std::string>() : "str";
+            if (t == "bool") {
+                lua_pushboolean(L, entry["val"].as<bool>());
+                return 1;
+            }
+            if (t == "num") {
+                lua_pushnumber(L, entry["val"].as<double>());
+                return 1;
+            }
+            lua_pushstring(L, entry["val"].as<std::string>().c_str());
+            return 1;
+        }
+        if (lua_gettop(L) >= 2) {
+            lua_pushvalue(L, 2);
+            return 1;
+        }
+        lua_pushnil(L);
+        return 1;
+    }
+
+    static int Lua_Save_HasKey(lua_State* L) {
+        const char* key = luaL_checkstring(L, 1);
+        YAML::Node root = LoadSaveRoot();
+        lua_pushboolean(L, root[key] ? 1 : 0);
+        return 1;
+    }
+
+    static int Lua_Save_Delete(lua_State* L) {
+        const char* key = luaL_checkstring(L, 1);
+        YAML::Node root = LoadSaveRoot();
+        root.remove(key);
+        WriteSaveRoot(root);
+        return 0;
+    }
+
+    static int Lua_Save_Clear(lua_State* L) {
+        (void)L;
+        YAML::Node empty(YAML::NodeType::Map);
+        WriteSaveRoot(empty);
+        return 0;
+    }
+
+    // --- Time & Tween Math ---
+    static int Lua_Time_Clamp(lua_State* L) {
+        double x = luaL_checknumber(L, 1);
+        double lo = luaL_checknumber(L, 2);
+        double hi = luaL_checknumber(L, 3);
+        lua_pushnumber(L, std::max(lo, std::min(hi, x)));
+        return 1;
+    }
+
+    static int Lua_Time_Lerp(lua_State* L) {
+        double a = luaL_checknumber(L, 1);
+        double b = luaL_checknumber(L, 2);
+        double t = std::max(0.0, std::min(1.0, luaL_checknumber(L, 3)));
+        lua_pushnumber(L, a + (b - a) * t);
+        return 1;
+    }
+
+    static int Lua_Time_Smoothstep(lua_State* L) {
+        double e0 = luaL_checknumber(L, 1);
+        double e1 = luaL_checknumber(L, 2);
+        double x  = luaL_checknumber(L, 3);
+        double t = (std::abs(e1 - e0) > 1e-9) ? std::max(0.0, std::min(1.0, (x - e0) / (e1 - e0))) : 0.0;
+        lua_pushnumber(L, t * t * (3.0 - 2.0 * t));
+        return 1;
+    }
+
+    static int Lua_Time_PingPong(lua_State* L) {
+        double t = luaL_checknumber(L, 1);
+        double len = luaL_checknumber(L, 2);
+        if (len <= 1e-9) { lua_pushnumber(L, 0.0); return 1; }
+        double r = std::fmod(std::abs(t), len * 2.0);
+        lua_pushnumber(L, (r <= len) ? r : (len * 2.0 - r));
+        return 1;
+    }
+
+    // --- In-memory Cross-Entity Game State ---
+    struct RuntimeGameVar {
+        enum class Kind { Num, Bool, Str } kind = Kind::Num;
+        double num = 0.0;
+        bool b = false;
+        std::string str;
+    };
+    static std::unordered_map<std::string, RuntimeGameVar> s_RuntimeGameState;
+
+    void LuaScriptEngine::ClearGameState()
+    {
+        s_RuntimeGameState.clear();
+    }
+
+    static int Lua_Game_Set(lua_State* L) {
+        const char* key = luaL_checkstring(L, 1);
+        RuntimeGameVar v;
+        if (lua_isboolean(L, 2)) {
+            v.kind = RuntimeGameVar::Kind::Bool;
+            v.b = lua_toboolean(L, 2) != 0;
+        } else if (lua_isnumber(L, 2)) {
+            v.kind = RuntimeGameVar::Kind::Num;
+            v.num = lua_tonumber(L, 2);
+        } else {
+            v.kind = RuntimeGameVar::Kind::Str;
+            v.str = luaL_optstring(L, 2, "");
+        }
+        s_RuntimeGameState[key] = v;
+        return 0;
+    }
+
+    static int Lua_Game_Get(lua_State* L) {
+        const char* key = luaL_checkstring(L, 1);
+        auto it = s_RuntimeGameState.find(key);
+        if (it != s_RuntimeGameState.end()) {
+            const auto& v = it->second;
+            if (v.kind == RuntimeGameVar::Kind::Bool) { lua_pushboolean(L, v.b); return 1; }
+            if (v.kind == RuntimeGameVar::Kind::Num)  { lua_pushnumber(L, v.num); return 1; }
+            lua_pushstring(L, v.str.c_str());
+            return 1;
+        }
+        if (lua_gettop(L) >= 2) {
+            lua_pushvalue(L, 2);
+            return 1;
+        }
+        lua_pushnil(L);
+        return 1;
+    }
+
+    static int Lua_Game_Add(lua_State* L) {
+        const char* key = luaL_checkstring(L, 1);
+        double delta = luaL_checknumber(L, 2);
+        auto& v = s_RuntimeGameState[key];
+        v.kind = RuntimeGameVar::Kind::Num;
+        v.num += delta;
+        lua_pushnumber(L, v.num);
+        return 1;
+    }
+
+    static int Lua_Game_Clear(lua_State* L) {
+        (void)L;
+        s_RuntimeGameState.clear();
+        return 0;
+    }
+
     static void RegisterTable(lua_State* L, const char* tableName, const luaL_Reg* funcs)
     {
         lua_newtable(L);
@@ -859,6 +1193,10 @@ namespace Heron {
 
         static const luaL_Reg inputFuncs[] = {
             {"IsKeyPressed", Lua_InputIsKeyPressed},
+            {"IsMousePressed", Lua_InputIsMousePressed},
+            {"GetMousePosition", Lua_InputGetMousePosition},
+            {"GetMouseDelta", Lua_InputGetMouseDelta},
+            {"SetCursorLocked", Lua_InputSetCursorLocked},
             {nullptr, nullptr}
         };
         RegisterTable(L, "Input", inputFuncs);
@@ -869,6 +1207,7 @@ namespace Heron {
             {"Translate", Lua_TransformTranslate},
             {"GetRotation", Lua_TransformGetRot},
             {"SetRotation", Lua_TransformSetRot},
+            {"SetScale", Lua_TransformSetScale},
             {nullptr, nullptr}
         };
         RegisterTable(L, "Transform", transformFuncs);
@@ -895,9 +1234,11 @@ namespace Heron {
         static const luaL_Reg sceneFuncs[] = {
             {"FindEntity", Lua_SceneFindEntity},
             {"GetEntityPosition", Lua_SceneGetEntityPos},
+            {"GetEntityWorldPosition", Lua_SceneGetEntityWorldPos},
             {"SetEntityPosition", Lua_SceneSetEntityPos},
             {"GetEntityRotation", Lua_SceneGetEntityRot},
             {"SetEntityRotation", Lua_SceneSetEntityRot},
+            {"SetEntityColor", Lua_SceneSetEntityColor},
             {"DistanceTo", Lua_SceneDistanceTo},
             {"SpawnPrefab", Lua_SceneSpawnPrefab},
             {"CreateEntity", Lua_SceneCreateEntity},
@@ -945,6 +1286,34 @@ namespace Heron {
             {nullptr, nullptr}
         };
         RegisterTable(L, "Particles", particleFuncs);
+
+        static const luaL_Reg saveFuncs[] = {
+            {"Set", Lua_Save_Set},
+            {"Get", Lua_Save_Get},
+            {"HasKey", Lua_Save_HasKey},
+            {"Delete", Lua_Save_Delete},
+            {"Clear", Lua_Save_Clear},
+            {nullptr, nullptr}
+        };
+        RegisterTable(L, "Save", saveFuncs);
+
+        static const luaL_Reg timeFuncs[] = {
+            {"Clamp", Lua_Time_Clamp},
+            {"Lerp", Lua_Time_Lerp},
+            {"Smoothstep", Lua_Time_Smoothstep},
+            {"PingPong", Lua_Time_PingPong},
+            {nullptr, nullptr}
+        };
+        RegisterTable(L, "Time", timeFuncs);
+
+        static const luaL_Reg gameFuncs[] = {
+            {"Set", Lua_Game_Set},
+            {"Get", Lua_Game_Get},
+            {"Add", Lua_Game_Add},
+            {"Clear", Lua_Game_Clear},
+            {nullptr, nullptr}
+        };
+        RegisterTable(L, "Game", gameFuncs);
 
         if (luaL_dofile(L, lsc.ScriptPath.c_str()) != LUA_OK) {
             HRN_CORE_ERROR("Lua error loading '{0}': {1}", lsc.ScriptPath, lua_tostring(L, -1));

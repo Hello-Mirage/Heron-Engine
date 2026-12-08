@@ -557,8 +557,18 @@ int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
 
-    // Ensure working directory resolves to the Heron project root containing assets/
-    if (!QDir::current().exists("assets")) {
+    QString cliProject;
+    QString cliScene;
+    const QStringList args = QCoreApplication::arguments();
+    for (int i = 1; i + 1 < args.size(); ++i) {
+        if (args[i] == "--project") cliProject = args[i + 1];
+        else if (args[i] == "--scene") cliScene = args[i + 1];
+    }
+
+    // Ensure working directory resolves to the selected project or Heron root containing assets/
+    if (!cliProject.isEmpty() && QDir(cliProject).exists("assets")) {
+        QDir::setCurrent(QDir(cliProject).absolutePath());
+    } else if (!QDir::current().exists("assets")) {
         QDir dir(QCoreApplication::applicationDirPath());
         for (int i = 0; i < 6; ++i) {
             if (dir.exists("assets")) {
@@ -577,6 +587,11 @@ int main(int argc, char *argv[])
     Heron::AudioSystem::Init();
     EditorWindow w;
     w.show();
+    if (!cliProject.isEmpty()) {
+        w.OpenProjectDirectory(cliProject, cliScene);
+    } else if (!cliScene.isEmpty()) {
+        w.OpenSceneFile(cliScene);
+    }
     int ret = a.exec();
     Heron::AudioSystem::Shutdown();
     return ret;

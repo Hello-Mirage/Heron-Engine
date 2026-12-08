@@ -7,6 +7,8 @@ namespace Heron {
 
 	class EditorCamera {
 	public:
+		enum class ViewPreset { Perspective, Top, Front, Right };
+
 		EditorCamera() { UpdateView(); UpdateProjection(); }
 		EditorCamera(float fov, float aspectRatio, float nearClip, float farClip);
 
@@ -16,6 +18,15 @@ namespace Heron {
 		void MousePan(const glm::vec2& delta);
 		void MouseRotate(const glm::vec2& delta);
 		void MouseZoom(float delta);
+
+		void Move(const glm::vec3& worldDelta);
+		void SetPosition(const glm::vec3& pos);
+		void SetAngles(float pitch, float yaw);
+		void FocusOn(const glm::vec3& target, float distance = 12.0f);
+		void SetPreset(ViewPreset preset, const glm::vec3& focusTarget = glm::vec3(0.0f), float distance = 24.0f);
+
+		float GetFlySpeed() const { return m_FlySpeed; }
+		void SetFlySpeed(float speed);
 
 		const glm::mat4& GetViewMatrix() const { return m_ViewMatrix; }
 		const glm::mat4& GetProjection() const { return m_Projection; }
@@ -43,6 +54,7 @@ namespace Heron {
 
 		glm::vec3 m_Position = { 0.0f, 2.0f, 10.0f };
 		float m_Pitch = 0.5f, m_Yaw = 0.0f; // Pitch down ~30 degrees
+		float m_FlySpeed = 18.0f;
 	};
 
 }

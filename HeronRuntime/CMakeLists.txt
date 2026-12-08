@@ -39,3 +39,11 @@ add_custom_command(TARGET HeronRuntime POST_BUILD
     $<TARGET_FILE:Heron>
     $<TARGET_FILE_DIR:HeronRuntime>
 )
+
+if(TARGET HeronEditor)
+    add_custom_command(TARGET HeronRuntime POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:HeronRuntime>
+        $<TARGET_FILE_DIR:HeronEditor>
+    )
+endif()

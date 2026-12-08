@@ -560,7 +560,7 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
         Heron::SceneSerializer serializer(m_Window->m_Viewport->GetSceneRef());
         serializer.Deserialize(filePath.toStdString());
         m_Window->m_CurrentScenePath = filePath;
-        m_Window->m_HierarchyPanel->SetContext(m_Window->m_Viewport->GetScene());
+        m_Window->m_HierarchyPanel->SetSceneRef(m_Window->m_Viewport->GetSceneRef());
         m_Window->m_PropertiesPanel->SetEntity({});
         m_Window->UpdateWindowTitle();
         return QJsonObject{ {"ok", true}, {"path", filePath} };

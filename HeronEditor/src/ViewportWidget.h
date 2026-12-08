@@ -2,6 +2,7 @@
 
 #include <QOpenGLWidget>
 #include <QTimer>
+#include <QSet>
 #include <Heron/Heron.h>
 #include <Heron/Renderer/EditorCamera.h>
 #include <Heron/Platform/Vulkan/VulkanSwapchain.h>
@@ -39,6 +40,14 @@ public:
     void SetGizmoMode(GizmoMode mode) { m_GizmoMode = mode; }
     GizmoMode GetGizmoMode() const { return m_GizmoMode; }
 
+    void FocusSelectedEntity();
+    void SetCameraPreset(Heron::EditorCamera::ViewPreset preset);
+    void AlignViewToSelectedCamera();
+    void AlignSelectedCameraToView();
+    void DeleteSelectedEntity();
+    void DuplicateSelectedEntity();
+    void CancelActiveDrags();
+
 signals:
     void EntitySpawned();
     void EntitySelected(Heron::Entity entity);
@@ -47,6 +56,10 @@ signals:
     void TransformCommitted(Heron::Entity entity,
                             glm::vec3 oldPos, glm::vec3 oldRot, glm::vec3 oldScale,
                             glm::vec3 newPos, glm::vec3 newRot, glm::vec3 newScale);
+    void TerrainStrokeCommitted(entt::entity entityId, const std::string& entityTag,
+                                std::vector<float> oldHeights, std::vector<uint8_t> oldSplat, std::vector<Heron::GrassBlade> oldGrass,
+                                std::vector<float> newHeights, std::vector<uint8_t> newSplat, std::vector<Heron::GrassBlade> newGrass);
+    void SceneMutationCommitted(const QString& label, Heron::Ref<Heron::Scene> beforeSnapshot);
     void SceneFileDropped(const QString& filePath);
     void GizmoModeChanged(GizmoMode mode);
 
@@ -63,6 +76,8 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void keyReleaseEvent(QKeyEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     void enterEvent(QEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -106,9 +121,19 @@ private:
     QTimer m_Timer;
     QPointF m_LastMousePosition;
     bool m_RightClickDragged = false;
+    bool m_RightMouseDown = false;
+    QSet<int> m_PressedKeys;
     SceneState m_SceneState = SceneState::Edit;
     ViewMode m_ViewMode = ViewMode::Scene;
     GizmoMode m_GizmoMode = GizmoMode::Translate;
+
+    // Terrain brush undo state
+    bool m_TerrainBrushing = false;
+    entt::entity m_BrushEntityId = entt::null;
+    std::string m_BrushEntityTag;
+    std::vector<float> m_BrushStartHeights;
+    std::vector<uint8_t> m_BrushStartSplat;
+    std::vector<Heron::GrassBlade> m_BrushStartGrass;
     
     // Gizmo state
     int m_ActiveGizmoAxis = -1; // -1: None, 0: X, 1: Y, 2: Z, 3: Uniform Scale
@@ -163,6 +188,7 @@ private:
     float m_ElapsedTime = 0.0f;
     std::unordered_map<int, Heron::Ref<Heron::VertexArray>> m_PrimitiveMeshes;
     std::unordered_map<std::string, Heron::Ref<Heron::VertexArray>> m_CustomMeshes;
+    std::unordered_map<std::string, Heron::Ref<class Heron::Texture2D>> m_MeshTextureCache;
     Heron::Ref<class Heron::Texture2D> m_WhiteTexture;
 
     Heron::Ref<Heron::VertexArray> LoadCustomMesh(const std::string& path);

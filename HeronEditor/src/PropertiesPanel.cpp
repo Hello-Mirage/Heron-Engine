@@ -104,6 +104,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
 
     auto connectTransform = [this](QLineEdit* edit) {
         connect(edit, &QLineEdit::textEdited, this, &PropertiesPanel::OnTransformChanged);
+        connect(edit, &QLineEdit::editingFinished, this, &PropertiesPanel::OnTransformEditFinished);
     };
     connectTransform(m_PosX); connectTransform(m_PosY); connectTransform(m_PosZ);
     connectTransform(m_RotX); connectTransform(m_RotY); connectTransform(m_RotZ);
@@ -603,6 +604,12 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
 void PropertiesPanel::SetEntity(Heron::Entity entity)
 {
     m_SelectionContext = entity;
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::TransformComponent>()) {
+        auto& t = m_SelectionContext.GetComponent<Heron::TransformComponent>();
+        m_CachedPos = glm::vec3(t.Translation[0], t.Translation[1], t.Translation[2]);
+        m_CachedRot = glm::vec3(t.Rotation[0], t.Rotation[1], t.Rotation[2]);
+        m_CachedScale = glm::vec3(t.Scale[0], t.Scale[1], t.Scale[2]);
+    }
     DrawComponents();
 }
 
@@ -612,6 +619,9 @@ void PropertiesPanel::UpdateValues()
 
     if (m_SelectionContext.HasComponent<Heron::TransformComponent>()) {
         auto& transform = m_SelectionContext.GetComponent<Heron::TransformComponent>();
+        m_CachedPos = glm::vec3(transform.Translation[0], transform.Translation[1], transform.Translation[2]);
+        m_CachedRot = glm::vec3(transform.Rotation[0], transform.Rotation[1], transform.Rotation[2]);
+        m_CachedScale = glm::vec3(transform.Scale[0], transform.Scale[1], transform.Scale[2]);
         
         // Block signals to prevent recursive updates
         m_PosX->blockSignals(true); m_PosY->blockSignals(true); m_PosZ->blockSignals(true);
@@ -1209,6 +1219,22 @@ void PropertiesPanel::OnTransformChanged()
         collider.IsTrigger = m_BoxIsTriggerCB->isChecked();
         collider.Friction = m_BoxFriction->text().toFloat();
         collider.Restitution = m_BoxRestitution->text().toFloat();
+    }
+}
+
+void PropertiesPanel::OnTransformEditFinished()
+{
+    if (!m_SelectionContext || !m_SelectionContext.HasComponent<Heron::TransformComponent>()) return;
+    auto& tc = m_SelectionContext.GetComponent<Heron::TransformComponent>();
+    glm::vec3 newPos(tc.Translation[0], tc.Translation[1], tc.Translation[2]);
+    glm::vec3 newRot(tc.Rotation[0], tc.Rotation[1], tc.Rotation[2]);
+    glm::vec3 newScale(tc.Scale[0], tc.Scale[1], tc.Scale[2]);
+
+    if (newPos != m_CachedPos || newRot != m_CachedRot || newScale != m_CachedScale) {
+        emit TransformCommitted(m_SelectionContext, m_CachedPos, m_CachedRot, m_CachedScale, newPos, newRot, newScale);
+        m_CachedPos = newPos;
+        m_CachedRot = newRot;
+        m_CachedScale = newScale;
     }
 }
 

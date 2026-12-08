@@ -67,6 +67,9 @@ function OnCreate()
     local x, y, z = Transform.GetPosition()
     startX, startY, startZ = x, y, z
     lastSafeX, lastSafeY, lastSafeZ, lastSafeYaw = x, y, z, 0.0
+    if Save.HasKey("rally_best_lap") then
+        bestLap = Save.Get("rally_best_lap", 999.0)
+    end
     Particles.SetRate(10.0, "ExhaustFX")
 end
 
@@ -98,10 +101,14 @@ function OnTriggerEnter(otherName, otherId)
         if nextCheckpoint == totalCheckpoints then
             if bestLap == nil or lapTime < bestLap then
                 bestLap = lapTime
+                Save.Set("rally_best_lap", bestLap)
             end
             if lap >= maxLaps then
                 finished = true
                 score = score + 500
+                if score > Save.Get("rally_best_score", 0) then
+                    Save.Set("rally_best_score", score)
+                end
                 bannerText = "RACE COMPLETE! FINAL SCORE: " .. tostring(score)
                 bannerTimer = 10.0
                 Particles.Burst(60, "ExhaustFX")
@@ -227,14 +234,18 @@ function OnUpdate(dt)
     if grounded then
         local hf, nF, _, fy = Physics.Raycast(x + fwdX * 1.4, y + 2.5, z + fwdZ * 1.4, 0, -1, 0, 6.0)
         local hb, nB, _, by = Physics.Raycast(x - fwdX * 1.4, y + 2.5, z - fwdZ * 1.4, 0, -1, 0, 6.0)
-        if hf and hb and nF ~= nil and string.sub(nF, 1, 10) ~= "Checkpoint" and string.sub(nB, 1, 10) ~= "Checkpoint" then
+        if hf and hb and nF ~= nil and nB ~= nil
+            and string.sub(nF, 1, 10) ~= "Checkpoint" and string.sub(nB, 1, 10) ~= "Checkpoint"
+            and string.sub(nF, 1, 8) ~= "BoostPad" and string.sub(nB, 1, 8) ~= "BoostPad" then
             local dy = clamp(fy - by, -1.8, 1.8)
             targetPitch = math.deg(math.atan(dy / 2.8))
         end
 
         local hl, nL, _, ly = Physics.Raycast(x - rightX * 0.9, y + 2.5, z - rightZ * 0.9, 0, -1, 0, 6.0)
         local hr, nR, _, ry = Physics.Raycast(x + rightX * 0.9, y + 2.5, z + rightZ * 0.9, 0, -1, 0, 6.0)
-        if hl and hr and nL ~= nil and string.sub(nL, 1, 10) ~= "Checkpoint" and string.sub(nR, 1, 10) ~= "Checkpoint" then
+        if hl and hr and nL ~= nil and nR ~= nil
+            and string.sub(nL, 1, 10) ~= "Checkpoint" and string.sub(nR, 1, 10) ~= "Checkpoint"
+            and string.sub(nL, 1, 8) ~= "BoostPad" and string.sub(nR, 1, 8) ~= "BoostPad" then
             local dySide = clamp(ry - ly, -1.2, 1.2)
             targetRoll = targetRoll + math.deg(math.atan(dySide / 1.8))
         end

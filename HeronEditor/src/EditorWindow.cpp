@@ -25,6 +25,10 @@
 #include <QKeySequence>
 #include <QStandardPaths>
 #include <QProcessEnvironment>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QDateTime>
+#include <QCoreApplication>
 #include <Heron/Scene/SceneSerializer.h>
 #include <windows.h>
 #include <QProcess>
@@ -85,9 +89,12 @@ EditorWindow::EditorWindow(QWidget *parent)
     UpdatePlayStateUI(false);
 
     // Link Viewport Scene to Hierarchy
-    m_HierarchyPanel->SetContext(m_Viewport->GetScene());
+    m_HierarchyPanel->SetSceneRef(m_Viewport->GetSceneRef());
     connect(m_Viewport, &ViewportWidget::EntitySpawned, m_HierarchyPanel, &SceneHierarchyPanel::UpdateHierarchy);
-    connect(m_Viewport, &ViewportWidget::SceneChanged, m_HierarchyPanel, &SceneHierarchyPanel::SetContext);
+    connect(m_Viewport, &ViewportWidget::SceneChanged, this, [this](Heron::Scene*) {
+        if (m_TerrainEditorPanel) m_TerrainEditorPanel->SetEntity({});
+        m_HierarchyPanel->SetSceneRef(m_Viewport->GetSceneRef());
+    });
 
     connect(m_Viewport, &ViewportWidget::EntitySelected, m_HierarchyPanel, &SceneHierarchyPanel::SelectEntity);
     connect(m_Viewport, &ViewportWidget::EntitySelected, m_PropertiesPanel, &PropertiesPanel::SetEntity);
@@ -104,16 +111,42 @@ EditorWindow::EditorWindow(QWidget *parent)
             [this](Heron::Entity entity,
                    glm::vec3 oldPos, glm::vec3 oldRot, glm::vec3 oldScale,
                    glm::vec3 newPos, glm::vec3 newRot, glm::vec3 newScale) {
-        if (!m_UndoStack || !entity) return;
-        m_UndoStack->push(new TransformUndoCommand(
-            m_Viewport->GetScene(), (entt::entity)entity,
-            oldPos, oldRot, oldScale,
-            newPos, newRot, newScale,
+        PushTransformUndo(entity, oldPos, oldRot, oldScale, newPos, newRot, newScale);
+    });
+
+    connect(m_PropertiesPanel, &PropertiesPanel::TransformCommitted, this,
+            [this](Heron::Entity entity,
+                   glm::vec3 oldPos, glm::vec3 oldRot, glm::vec3 oldScale,
+                   glm::vec3 newPos, glm::vec3 newRot, glm::vec3 newScale) {
+        PushTransformUndo(entity, oldPos, oldRot, oldScale, newPos, newRot, newScale);
+        m_Viewport->update();
+    });
+
+    connect(m_Viewport, &ViewportWidget::TerrainStrokeCommitted, this,
+            [this](entt::entity entityId, const std::string& entityTag,
+                   std::vector<float> oldHeights, std::vector<uint8_t> oldSplat, std::vector<Heron::GrassBlade> oldGrass,
+                   std::vector<float> newHeights, std::vector<uint8_t> newSplat, std::vector<Heron::GrassBlade> newGrass) {
+        if (!m_UndoStack) return;
+        m_UndoStack->push(new TerrainStrokeUndoCommand(
+            [this]() { return m_Viewport->GetScene(); },
+            entityId, entityTag,
+            std::move(oldHeights), std::move(oldSplat), std::move(oldGrass),
+            std::move(newHeights), std::move(newSplat), std::move(newGrass),
             [this]() {
                 m_PropertiesPanel->UpdateValues();
                 m_Viewport->update();
             }
         ));
+    });
+
+    connect(m_Viewport, &ViewportWidget::SceneMutationCommitted, this,
+            [this](const QString& label, Heron::Ref<Heron::Scene> beforeSnapshot) {
+        PushSceneMutationUndo(label, beforeSnapshot);
+    });
+    connect(m_HierarchyPanel, &SceneHierarchyPanel::SceneMutationCommitted, this,
+            [this](const QString& label, Heron::Ref<Heron::Scene> beforeSnapshot) {
+        PushSceneMutationUndo(label, beforeSnapshot);
+        m_Viewport->update();
     });
 
     connect(m_Viewport, &ViewportWidget::SceneFileDropped, this, [this](const QString& filepath) {
@@ -125,7 +158,7 @@ EditorWindow::EditorWindow(QWidget *parent)
         Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
         serializer.Deserialize(filepath.toStdString());
         m_CurrentScenePath = filepath;
-        m_HierarchyPanel->SetContext(m_Viewport->GetScene());
+        m_HierarchyPanel->SetSceneRef(m_Viewport->GetSceneRef());
         m_PropertiesPanel->SetEntity({});
         UpdateWindowTitle();
         statusBar()->showMessage(QString("Opened %1").arg(QFileInfo(filepath).fileName()), 4000);
@@ -230,7 +263,7 @@ void EditorWindow::CreateFileExplorerPanel()
         Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
         serializer.Deserialize(filepath.toStdString());
         m_CurrentScenePath = filepath;
-        m_HierarchyPanel->SetContext(m_Viewport->GetScene());
+        m_HierarchyPanel->SetSceneRef(m_Viewport->GetSceneRef());
         m_PropertiesPanel->SetEntity({});
         UpdateWindowTitle();
         statusBar()->showMessage(QString("Opened %1").arg(QFileInfo(filepath).fileName()), 4000);
@@ -264,6 +297,7 @@ void EditorWindow::CreateMenuBar()
     
     QAction* newProjectAction = new QAction("New &Project...", this);
     QAction* openProjectAction = new QAction("&Open Project...", this);
+    QAction* openHubAction = new QAction("Open Project &Hub...", this);
     QAction* newSceneAction = new QAction("&New Scene", this);
     newSceneAction->setShortcut(QKeySequence::New);
     QAction* openSceneAction = new QAction("&Open Scene...", this);
@@ -278,6 +312,7 @@ void EditorWindow::CreateMenuBar()
     
     connect(newProjectAction, &QAction::triggered, this, &EditorWindow::OnNewProject);
     connect(openProjectAction, &QAction::triggered, this, &EditorWindow::OnOpenProject);
+    connect(openHubAction, &QAction::triggered, this, &EditorWindow::OnOpenLauncher);
     connect(newSceneAction, &QAction::triggered, this, &EditorWindow::OnNewScene);
     connect(openSceneAction, &QAction::triggered, this, &EditorWindow::OnOpenScene);
     connect(saveSceneAction, &QAction::triggered, this, &EditorWindow::OnSaveScene);
@@ -287,6 +322,7 @@ void EditorWindow::CreateMenuBar()
 
     fileMenu->addAction(newProjectAction);
     fileMenu->addAction(openProjectAction);
+    fileMenu->addAction(openHubAction);
     fileMenu->addSeparator();
     fileMenu->addAction(newSceneAction);
     fileMenu->addAction(openSceneAction);
@@ -306,6 +342,63 @@ void EditorWindow::CreateMenuBar()
     redoAction->setShortcut(QKeySequence::Redo);
     editMenu->addAction(undoAction);
     editMenu->addAction(redoAction);
+    editMenu->addSeparator();
+    QAction* dupEntityAction = new QAction("D&uplicate Entity", this);
+    dupEntityAction->setShortcut(QKeySequence("Ctrl+D"));
+    connect(dupEntityAction, &QAction::triggered, m_Viewport, &ViewportWidget::DuplicateSelectedEntity);
+    QAction* delEntityAction = new QAction("&Delete Entity", this);
+    delEntityAction->setShortcut(QKeySequence::Delete);
+    connect(delEntityAction, &QAction::triggered, m_Viewport, &ViewportWidget::DeleteSelectedEntity);
+    editMenu->addAction(dupEntityAction);
+    editMenu->addAction(delEntityAction);
+
+    // Camera Menu
+    QMenu* cameraMenu = menuBar->addMenu("&Camera");
+    QAction* focusSelAction = new QAction("&Focus Selected Entity", this);
+    focusSelAction->setShortcut(QKeySequence(Qt::Key_F));
+    connect(focusSelAction, &QAction::triggered, this, [this]() {
+        m_ViewTabBar->setCurrentIndex(0);
+        m_Viewport->FocusSelectedEntity();
+    });
+    cameraMenu->addAction(focusSelAction);
+    cameraMenu->addSeparator();
+
+    QAction* perspAction = new QAction("&Perspective Default", this);
+    connect(perspAction, &QAction::triggered, this, [this]() {
+        m_ViewTabBar->setCurrentIndex(0);
+        m_Viewport->SetCameraPreset(Heron::EditorCamera::ViewPreset::Perspective);
+    });
+    QAction* topAction = new QAction("&Top View", this);
+    connect(topAction, &QAction::triggered, this, [this]() {
+        m_ViewTabBar->setCurrentIndex(0);
+        m_Viewport->SetCameraPreset(Heron::EditorCamera::ViewPreset::Top);
+    });
+    QAction* frontAction = new QAction("F&ront View", this);
+    connect(frontAction, &QAction::triggered, this, [this]() {
+        m_ViewTabBar->setCurrentIndex(0);
+        m_Viewport->SetCameraPreset(Heron::EditorCamera::ViewPreset::Front);
+    });
+    QAction* rightAction = new QAction("&Right View", this);
+    connect(rightAction, &QAction::triggered, this, [this]() {
+        m_ViewTabBar->setCurrentIndex(0);
+        m_Viewport->SetCameraPreset(Heron::EditorCamera::ViewPreset::Right);
+    });
+    cameraMenu->addAction(perspAction);
+    cameraMenu->addAction(topAction);
+    cameraMenu->addAction(frontAction);
+    cameraMenu->addAction(rightAction);
+    cameraMenu->addSeparator();
+
+    QAction* alignViewToCamAction = new QAction("Align &Editor View to Game Camera", this);
+    connect(alignViewToCamAction, &QAction::triggered, this, [this]() {
+        m_ViewTabBar->setCurrentIndex(0);
+        m_Viewport->AlignViewToSelectedCamera();
+    });
+    QAction* alignCamToViewAction = new QAction("Align &Game Camera to Editor View", this);
+    alignCamToViewAction->setShortcut(QKeySequence("Ctrl+Shift+F"));
+    connect(alignCamToViewAction, &QAction::triggered, m_Viewport, &ViewportWidget::AlignSelectedCameraToView);
+    cameraMenu->addAction(alignViewToCamAction);
+    cameraMenu->addAction(alignCamToViewAction);
 
     // View Menu
     QMenu* viewMenu = menuBar->addMenu("&View");
@@ -360,6 +453,14 @@ void EditorWindow::CreateToolBar()
     
     m_ToolBar->addAction(saveAction);
     m_ToolBar->addAction(compileAction);
+    m_ToolBar->addSeparator();
+
+    QAction* tbUndo = m_UndoStack->createUndoAction(this, "Undo");
+    tbUndo->setToolTip("Undo (Ctrl+Z)");
+    QAction* tbRedo = m_UndoStack->createRedoAction(this, "Redo");
+    tbRedo->setToolTip("Redo (Ctrl+Y)");
+    m_ToolBar->addAction(tbUndo);
+    m_ToolBar->addAction(tbRedo);
     m_ToolBar->addSeparator();
 
     m_ActionMove = new QAction(EditorStyle::Icons::Move(), "Move", this);
@@ -514,16 +615,34 @@ void EditorWindow::OnNewProject()
 
     dir.cd(projectName);
     dir.mkdir("assets");
+    QDir assetsDir(dir.filePath("assets"));
+    assetsDir.mkdir("scenes");
+    assetsDir.mkdir("scripts");
+    assetsDir.mkdir("textures");
+    assetsDir.mkdir("prefabs");
     dir.mkdir("essentials");
 
-    // Step 4: Update Content Browser
     QString projectPath = dir.absolutePath();
+    QDir::setCurrent(projectPath);
     if (m_ContentBrowser) m_ContentBrowser->SetRootPath(projectPath);
 
-    // Step 5: Automatically create essentials/main.heron
+    // Automatically create essentials/main.heron
     OnNewScene();
     m_CurrentScenePath = projectPath + "/essentials/main.heron";
     OnSaveScene();
+
+    // Write project.heronproj metadata
+    QJsonObject meta;
+    meta["name"] = projectName;
+    meta["engine"] = "Heron Engine";
+    meta["version"] = "1.0";
+    meta["defaultScene"] = "essentials/main.heron";
+    meta["template"] = "Blank";
+    meta["lastOpened"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    QFile projFile(dir.filePath("project.heronproj"));
+    if (projFile.open(QIODevice::WriteOnly)) {
+        projFile.write(QJsonDocument(meta).toJson(QJsonDocument::Indented));
+    }
 }
 
 void EditorWindow::OnOpenProject()
@@ -531,20 +650,91 @@ void EditorWindow::OnOpenProject()
     QString projectDir = QFileDialog::getExistingDirectory(this, "Open Project Folder", QDir::homePath());
     if (projectDir.isEmpty())
         return;
+    OpenProjectDirectory(projectDir);
+}
 
-    if (m_ContentBrowser) m_ContentBrowser->SetRootPath(projectDir);
+void EditorWindow::OpenProjectDirectory(const QString& projectDir, const QString& sceneOverride)
+{
+    if (projectDir.isEmpty() || !QDir(projectDir).exists()) return;
 
-    // Look for essentials/main.heron and load it automatically
-    QString mainScenePath = projectDir + "/essentials/main.heron";
-    if (QFile::exists(mainScenePath)) {
-        OnNewScene(); // clear current scene
-        Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
-        serializer.Deserialize(mainScenePath.toStdString());
-        m_CurrentScenePath = mainScenePath;
-        m_HierarchyPanel->SetContext(m_Viewport->GetScene());
-        m_PropertiesPanel->SetEntity({});
-        UpdateWindowTitle();
+    QString absDir = QDir(projectDir).absolutePath();
+    if (QDir(absDir).exists("assets")) {
+        QDir::setCurrent(absDir);
     }
+    if (m_ContentBrowser) m_ContentBrowser->SetRootPath(absDir);
+
+    QString sceneToOpen = sceneOverride;
+    QString projFilePath = QDir(absDir).filePath("project.heronproj");
+    if (QFile::exists(projFilePath)) {
+        QFile f(projFilePath);
+        if (f.open(QIODevice::ReadOnly)) {
+            QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+            f.close();
+            if (doc.isObject()) {
+                QJsonObject obj = doc.object();
+                if (sceneToOpen.isEmpty()) {
+                    sceneToOpen = obj.value("defaultScene").toString();
+                }
+                obj["lastOpened"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    f.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+                }
+            }
+        }
+    }
+
+    if (sceneToOpen.isEmpty()) {
+        if (QFile::exists(QDir(absDir).filePath("essentials/main.heron"))) {
+            sceneToOpen = QDir(absDir).filePath("essentials/main.heron");
+        } else if (QFile::exists(QDir(absDir).filePath("assets/scenes/main.heron"))) {
+            sceneToOpen = QDir(absDir).filePath("assets/scenes/main.heron");
+        } else {
+            QDir scenesDir(QDir(absDir).filePath("assets/scenes"));
+            QStringList scenes = scenesDir.entryList(QStringList{ "*.heron" }, QDir::Files);
+            if (!scenes.isEmpty()) {
+                sceneToOpen = scenesDir.filePath(scenes.first());
+            }
+        }
+    } else if (QFileInfo(sceneToOpen).isRelative()) {
+        sceneToOpen = QDir(absDir).filePath(sceneToOpen);
+    }
+
+    if (!sceneToOpen.isEmpty() && QFile::exists(sceneToOpen)) {
+        OpenSceneFile(sceneToOpen);
+    }
+}
+
+void EditorWindow::OpenSceneFile(const QString& filepath)
+{
+    if (filepath.isEmpty() || !QFile::exists(filepath)) return;
+    if (m_Viewport->GetSceneState() == ViewportWidget::SceneState::Play) {
+        m_Viewport->SetSceneState(ViewportWidget::SceneState::Edit);
+        UpdatePlayStateUI(false);
+    }
+    OnNewScene();
+    Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
+    serializer.Deserialize(filepath.toStdString());
+    m_CurrentScenePath = filepath;
+    m_HierarchyPanel->SetSceneRef(m_Viewport->GetSceneRef());
+    m_PropertiesPanel->SetEntity({});
+    UpdateWindowTitle();
+    statusBar()->showMessage(QString("Opened %1").arg(QFileInfo(filepath).fileName()), 4000);
+}
+
+void EditorWindow::OnOpenLauncher()
+{
+    QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        QDir(appDir).filePath("HeronLauncher.exe"),
+        QDir(appDir).filePath("../HeronLauncher/HeronLauncher.exe")
+    };
+    for (const QString& exe : candidates) {
+        if (QFile::exists(exe)) {
+            QProcess::startDetached(exe, {}, QFileInfo(exe).absolutePath());
+            return;
+        }
+    }
+    QMessageBox::information(this, "Project Hub", "HeronLauncher.exe was not found next to HeronEditor.exe.");
 }
 
 void EditorWindow::OnNewScene()
@@ -557,10 +747,50 @@ void EditorWindow::OnNewScene()
         
     auto newScene = Heron::CreateRef<Heron::Scene>();
     m_Viewport->SetScene(newScene);
-    m_HierarchyPanel->SetContext(newScene.get());
+    m_HierarchyPanel->SetSceneRef(newScene);
     m_PropertiesPanel->SetEntity({});
     m_CurrentScenePath = QString();
     UpdateWindowTitle();
+}
+
+void EditorWindow::PushTransformUndo(Heron::Entity entity,
+                                     const glm::vec3& oldPos, const glm::vec3& oldRot, const glm::vec3& oldScale,
+                                     const glm::vec3& newPos, const glm::vec3& newRot, const glm::vec3& newScale)
+{
+    if (!m_UndoStack || !entity) return;
+    std::string tag = entity.HasComponent<Heron::TagComponent>()
+        ? entity.GetComponent<Heron::TagComponent>().Tag : "";
+    m_UndoStack->push(new TransformUndoCommand(
+        [this]() { return m_Viewport->GetScene(); },
+        (entt::entity)entity, tag,
+        oldPos, oldRot, oldScale,
+        newPos, newRot, newScale,
+        [this]() {
+            m_PropertiesPanel->UpdateValues();
+            m_Viewport->update();
+        }
+    ));
+}
+
+void EditorWindow::PushSceneMutationUndo(const QString& label, Heron::Ref<Heron::Scene> beforeSnapshot)
+{
+    if (!m_UndoStack || !beforeSnapshot || !m_Viewport->GetSceneRef()) return;
+    auto afterSnapshot = Heron::Scene::Copy(m_Viewport->GetSceneRef());
+    m_UndoStack->push(new SceneSnapshotUndoCommand(
+        label, std::move(beforeSnapshot), std::move(afterSnapshot),
+        [this](Heron::Ref<Heron::Scene> snap) { ApplySceneSnapshot(std::move(snap)); }
+    ));
+}
+
+void EditorWindow::ApplySceneSnapshot(Heron::Ref<Heron::Scene> snapshot)
+{
+    if (!snapshot) return;
+    m_Viewport->CancelActiveDrags();
+    m_Viewport->SetScene(snapshot);
+    m_HierarchyPanel->SetSceneRef(snapshot);
+    m_PropertiesPanel->SetEntity({});
+    if (m_SelectionStatusLabel) m_SelectionStatusLabel->setText("No Selection");
+    m_Viewport->update();
 }
 
 void EditorWindow::OnOpenScene()
@@ -576,7 +806,7 @@ void EditorWindow::OnOpenScene()
         Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
         serializer.Deserialize(filepath.toStdString());
         m_CurrentScenePath = filepath;
-        m_HierarchyPanel->SetContext(m_Viewport->GetScene());
+        m_HierarchyPanel->SetSceneRef(m_Viewport->GetSceneRef());
         m_PropertiesPanel->SetEntity({});
         UpdateWindowTitle();
         statusBar()->showMessage(QString("Opened %1").arg(QFileInfo(filepath).fileName()), 4000);
@@ -652,7 +882,7 @@ void EditorWindow::OnCompile()
             OnSaveScene();
             Heron::SceneSerializer serializer(m_Viewport->GetSceneRef());
             serializer.Deserialize(m_CurrentScenePath.toStdString());
-            m_HierarchyPanel->SetContext(m_Viewport->GetScene());
+            m_HierarchyPanel->SetSceneRef(m_Viewport->GetSceneRef());
         }
     } else {
         HRN_CORE_ERROR("Compilation failed!");

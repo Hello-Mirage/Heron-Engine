@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDockWidget>
+#include <glm/glm.hpp>
 #include <Heron/Scene/Scene.h>
 #include <Heron/Scene/Entity.h>
 #include <QFormLayout>
@@ -24,10 +25,14 @@ public:
 
 signals:
     void PropertiesChanged();
+    void TransformCommitted(Heron::Entity entity,
+                            glm::vec3 oldPos, glm::vec3 oldRot, glm::vec3 oldScale,
+                            glm::vec3 newPos, glm::vec3 newRot, glm::vec3 newScale);
 
 private slots:
     void OnTagChanged(const QString& text);
     void OnTransformChanged();
+    void OnTransformEditFinished();
     void OnFixedRotationChanged();
     void OnAddRigidBodyComponent();
     void OnAddBoxColliderComponent();
@@ -49,6 +54,9 @@ private:
     void DrawComponents();
 
     Heron::Entity m_SelectionContext;
+    glm::vec3 m_CachedPos{ 0.0f };
+    glm::vec3 m_CachedRot{ 0.0f };
+    glm::vec3 m_CachedScale{ 1.0f };
     QWidget* m_Container;
     QVBoxLayout* m_MainLayout;
 
