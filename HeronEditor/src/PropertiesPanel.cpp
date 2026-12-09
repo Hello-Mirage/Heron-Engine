@@ -122,8 +122,17 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     rbLayout->setSpacing(6);
     rbLayout->addRow(new QLabel("Body Type"), new QLabel("Dynamic"));
     m_FixedRotationCB = new QCheckBox();
+    m_LinearDampingEdit = new QLineEdit(); m_LinearDampingEdit->setValidator(validator);
+    m_AngularDampingEdit = new QLineEdit(); m_AngularDampingEdit->setValidator(validator);
+    m_GravityScaleEdit = new QLineEdit(); m_GravityScaleEdit->setValidator(validator);
     connect(m_FixedRotationCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnFixedRotationChanged);
+    connect(m_LinearDampingEdit, &QLineEdit::textEdited, this, &PropertiesPanel::OnRigidBodySettingsChanged);
+    connect(m_AngularDampingEdit, &QLineEdit::textEdited, this, &PropertiesPanel::OnRigidBodySettingsChanged);
+    connect(m_GravityScaleEdit, &QLineEdit::textEdited, this, &PropertiesPanel::OnRigidBodySettingsChanged);
     rbLayout->addRow("Fixed Rotation", m_FixedRotationCB);
+    rbLayout->addRow("Linear Damping", m_LinearDampingEdit);
+    rbLayout->addRow("Angular Damping", m_AngularDampingEdit);
+    rbLayout->addRow("Gravity Scale", m_GravityScaleEdit);
     m_MainLayout->addWidget(m_RigidBodyGroup);
 
     // --- Box Collider Group ---
@@ -230,11 +239,23 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     m_MeshTextureLabel = new QLabel("None");
     m_MeshModelBtn = new QPushButton("Select Model (.obj)...");
     m_MeshModelLabel = new QLabel("None");
+    m_MeshMetallicEdit = new QLineEdit(); m_MeshMetallicEdit->setValidator(validator);
+    m_MeshRoughnessEdit = new QLineEdit(); m_MeshRoughnessEdit->setValidator(validator);
+    m_MeshEmissiveColorBtn = new QPushButton("Pick Emissive");
+    m_MeshEmissiveIntensityEdit = new QLineEdit(); m_MeshEmissiveIntensityEdit->setValidator(validator);
+    m_MeshCastShadowsCB = new QCheckBox("Cast Shadows");
+    m_MeshDoubleSidedCB = new QCheckBox("Double-Sided");
 
     connect(m_MeshTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &PropertiesPanel::OnMeshTypeChanged);
     connect(m_MeshColorBtn, &QPushButton::clicked, this, &PropertiesPanel::OnMeshColorClicked);
     connect(m_MeshTextureBtn, &QPushButton::clicked, this, &PropertiesPanel::OnMeshTextureClicked);
     connect(m_MeshModelBtn, &QPushButton::clicked, this, &PropertiesPanel::OnMeshModelClicked);
+    connect(m_MeshMetallicEdit, &QLineEdit::textEdited, this, &PropertiesPanel::OnMeshMaterialChanged);
+    connect(m_MeshRoughnessEdit, &QLineEdit::textEdited, this, &PropertiesPanel::OnMeshMaterialChanged);
+    connect(m_MeshEmissiveColorBtn, &QPushButton::clicked, this, &PropertiesPanel::OnMeshEmissiveColorClicked);
+    connect(m_MeshEmissiveIntensityEdit, &QLineEdit::textEdited, this, &PropertiesPanel::OnMeshMaterialChanged);
+    connect(m_MeshCastShadowsCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnMeshMaterialChanged);
+    connect(m_MeshDoubleSidedCB, &QCheckBox::stateChanged, this, &PropertiesPanel::OnMeshMaterialChanged);
 
     meshLayout->addRow("Geometry", m_MeshTypeCombo);
     meshLayout->addRow("Model File", m_MeshModelBtn);
@@ -242,6 +263,12 @@ PropertiesPanel::PropertiesPanel(QWidget* parent)
     meshLayout->addRow("Albedo Color", m_MeshColorBtn);
     meshLayout->addRow("Texture", m_MeshTextureBtn);
     meshLayout->addRow("Active Tex", m_MeshTextureLabel);
+    meshLayout->addRow("Metallic (0-1)", m_MeshMetallicEdit);
+    meshLayout->addRow("Roughness (0-1)", m_MeshRoughnessEdit);
+    meshLayout->addRow("Emissive Color", m_MeshEmissiveColorBtn);
+    meshLayout->addRow("Emissive Power", m_MeshEmissiveIntensityEdit);
+    meshLayout->addRow("Shadows", m_MeshCastShadowsCB);
+    meshLayout->addRow("Culling", m_MeshDoubleSidedCB);
     m_MainLayout->addWidget(m_MeshGroup);
 
     // --- Light Group ---
@@ -700,8 +727,17 @@ void PropertiesPanel::DrawComponents()
     if (m_SelectionContext.HasComponent<Heron::RigidBody3DComponent>()) {
         auto& rb = m_SelectionContext.GetComponent<Heron::RigidBody3DComponent>();
         m_FixedRotationCB->blockSignals(true);
+        m_LinearDampingEdit->blockSignals(true);
+        m_AngularDampingEdit->blockSignals(true);
+        m_GravityScaleEdit->blockSignals(true);
         m_FixedRotationCB->setChecked(rb.FixedRotation);
+        m_LinearDampingEdit->setText(QString::number(rb.LinearDamping));
+        m_AngularDampingEdit->setText(QString::number(rb.AngularDamping));
+        m_GravityScaleEdit->setText(QString::number(rb.GravityScale));
         m_FixedRotationCB->blockSignals(false);
+        m_LinearDampingEdit->blockSignals(false);
+        m_AngularDampingEdit->blockSignals(false);
+        m_GravityScaleEdit->blockSignals(false);
         m_RigidBodyGroup->show();
         m_ActAddRigidBody->setVisible(false);
     } else {
@@ -863,6 +899,24 @@ void PropertiesPanel::DrawComponents()
             QFileInfo fi(path);
             m_MeshTextureLabel->setText(fi.fileName());
         }
+
+        m_MeshMetallicEdit->blockSignals(true);
+        m_MeshRoughnessEdit->blockSignals(true);
+        m_MeshEmissiveIntensityEdit->blockSignals(true);
+        m_MeshCastShadowsCB->blockSignals(true);
+        m_MeshDoubleSidedCB->blockSignals(true);
+        m_MeshMetallicEdit->setText(QString::number(mesh.Metallic));
+        m_MeshRoughnessEdit->setText(QString::number(mesh.Roughness));
+        QColor ec((int)(mesh.EmissiveColor[0]*255), (int)(mesh.EmissiveColor[1]*255), (int)(mesh.EmissiveColor[2]*255));
+        StyleColorButton(m_MeshEmissiveColorBtn, ec);
+        m_MeshEmissiveIntensityEdit->setText(QString::number(mesh.EmissiveIntensity));
+        m_MeshCastShadowsCB->setChecked(mesh.CastShadows);
+        m_MeshDoubleSidedCB->setChecked(mesh.DoubleSided);
+        m_MeshMetallicEdit->blockSignals(false);
+        m_MeshRoughnessEdit->blockSignals(false);
+        m_MeshEmissiveIntensityEdit->blockSignals(false);
+        m_MeshCastShadowsCB->blockSignals(false);
+        m_MeshDoubleSidedCB->blockSignals(false);
         
         m_MeshGroup->show();
     } else {
@@ -1285,6 +1339,16 @@ void PropertiesPanel::OnFixedRotationChanged()
     }
 }
 
+void PropertiesPanel::OnRigidBodySettingsChanged()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::RigidBody3DComponent>()) {
+        auto& rb = m_SelectionContext.GetComponent<Heron::RigidBody3DComponent>();
+        rb.LinearDamping = std::max(0.0f, m_LinearDampingEdit->text().toFloat());
+        rb.AngularDamping = std::max(0.0f, m_AngularDampingEdit->text().toFloat());
+        rb.GravityScale = m_GravityScaleEdit->text().toFloat();
+    }
+}
+
 void PropertiesPanel::OnAddRigidBodyComponent()
 {
     if (m_SelectionContext && !m_SelectionContext.HasComponent<Heron::RigidBody3DComponent>()) {
@@ -1397,6 +1461,35 @@ void PropertiesPanel::OnMeshModelClicked()
             auto& mesh = m_SelectionContext.GetComponent<Heron::MeshComponent>();
             mesh.ModelPath = fileName.toStdString();
             DrawComponents();
+        }
+    }
+}
+
+void PropertiesPanel::OnMeshMaterialChanged()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::MeshComponent>()) {
+        auto& mesh = m_SelectionContext.GetComponent<Heron::MeshComponent>();
+        mesh.Metallic = std::clamp(m_MeshMetallicEdit->text().toFloat(), 0.0f, 1.0f);
+        mesh.Roughness = std::clamp(m_MeshRoughnessEdit->text().toFloat(), 0.04f, 1.0f);
+        mesh.EmissiveIntensity = std::max(0.0f, m_MeshEmissiveIntensityEdit->text().toFloat());
+        mesh.CastShadows = m_MeshCastShadowsCB->isChecked();
+        mesh.DoubleSided = m_MeshDoubleSidedCB->isChecked();
+        emit PropertiesChanged();
+    }
+}
+
+void PropertiesPanel::OnMeshEmissiveColorClicked()
+{
+    if (m_SelectionContext && m_SelectionContext.HasComponent<Heron::MeshComponent>()) {
+        auto& mesh = m_SelectionContext.GetComponent<Heron::MeshComponent>();
+        QColor initial((int)(mesh.EmissiveColor[0]*255), (int)(mesh.EmissiveColor[1]*255), (int)(mesh.EmissiveColor[2]*255));
+        QColor newColor = QColorDialog::getColor(initial, this, "Pick Emissive Color");
+        if (newColor.isValid()) {
+            mesh.EmissiveColor[0] = newColor.redF();
+            mesh.EmissiveColor[1] = newColor.greenF();
+            mesh.EmissiveColor[2] = newColor.blueF();
+            DrawComponents();
+            emit PropertiesChanged();
         }
     }
 }

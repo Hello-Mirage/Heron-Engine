@@ -2,6 +2,7 @@
 
 #include <QOpenGLWidget>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <QSet>
 #include <Heron/Heron.h>
 #include <Heron/Renderer/EditorCamera.h>
@@ -119,6 +120,7 @@ private:
     float SnapToIncrement(float value, float increment);
 
     QTimer m_Timer;
+    QElapsedTimer m_FrameTimer;
     QPointF m_LastMousePosition;
     bool m_RightClickDragged = false;
     bool m_RightMouseDown = false;

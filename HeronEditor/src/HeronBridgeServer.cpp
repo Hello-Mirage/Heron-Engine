@@ -367,6 +367,29 @@ QJsonObject HeronBridgeServer::HandleRequest(const QString& method, const QStrin
             QString typeStr = props.value("type").toString("Dynamic").toLower();
             rb.Type = (typeStr == "static") ? b3_staticBody : b3_dynamicBody;
             if (props.contains("fixedRotation")) rb.FixedRotation = props.value("fixedRotation").toBool();
+            if (props.contains("linearDamping")) rb.LinearDamping = (float)props.value("linearDamping").toDouble(rb.LinearDamping);
+            if (props.contains("angularDamping")) rb.AngularDamping = (float)props.value("angularDamping").toDouble(rb.AngularDamping);
+            if (props.contains("gravityScale")) rb.GravityScale = (float)props.value("gravityScale").toDouble(rb.GravityScale);
+        } else if (comp == "Mesh") {
+            auto& mc = ent.HasComponent<Heron::MeshComponent>()
+                ? ent.GetComponent<Heron::MeshComponent>()
+                : ent.AddComponent<Heron::MeshComponent>();
+            if (props.contains("type")) mc.Type = StringToPrimitive(props.value("type").toString());
+            if (props.contains("color") && props["color"].isArray()) {
+                QJsonArray ca = props["color"].toArray();
+                for (int i = 0; i < 4 && i < ca.size(); ++i) mc.Color[i] = (float)ca[i].toDouble(mc.Color[i]);
+            }
+            if (props.contains("modelPath")) mc.ModelPath = props.value("modelPath").toString().toStdString();
+            if (props.contains("texturePath")) {
+                mc.TexturePath = props.value("texturePath").toString().toStdString();
+                mc.Texture = mc.TexturePath.empty() ? nullptr : Heron::Texture2D::Create(mc.TexturePath);
+            }
+            if (props.contains("metallic")) mc.Metallic = std::clamp((float)props.value("metallic").toDouble(mc.Metallic), 0.0f, 1.0f);
+            if (props.contains("roughness")) mc.Roughness = std::clamp((float)props.value("roughness").toDouble(mc.Roughness), 0.04f, 1.0f);
+            if (props.contains("emissiveColor") && props["emissiveColor"].isArray()) ReadVec3(props["emissiveColor"].toArray(), mc.EmissiveColor);
+            if (props.contains("emissiveIntensity")) mc.EmissiveIntensity = std::max(0.0f, (float)props.value("emissiveIntensity").toDouble(mc.EmissiveIntensity));
+            if (props.contains("castShadows")) mc.CastShadows = props.value("castShadows").toBool(mc.CastShadows);
+            if (props.contains("doubleSided")) mc.DoubleSided = props.value("doubleSided").toBool(mc.DoubleSided);
         } else if (comp == "BoxCollider3D") {
             auto& bc = ent.HasComponent<Heron::BoxCollider3DComponent>()
                 ? ent.GetComponent<Heron::BoxCollider3DComponent>()

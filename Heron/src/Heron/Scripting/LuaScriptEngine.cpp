@@ -621,6 +621,51 @@ namespace Heron {
         return 0;
     }
 
+    static int Lua_SceneSetEntityMaterial(lua_State* L) {
+        Entity self = GetBoundEntity(L);
+        const char* name = luaL_checkstring(L, 1);
+        float metallic = (float)luaL_checknumber(L, 2);
+        float roughness = (float)luaL_checknumber(L, 3);
+        if (self) {
+            Entity target = self.GetScene()->FindEntityByName(name);
+            if (target && target.HasComponent<MeshComponent>()) {
+                auto& mc = target.GetComponent<MeshComponent>();
+                mc.Metallic = std::clamp(metallic, 0.0f, 1.0f);
+                mc.Roughness = std::clamp(roughness, 0.04f, 1.0f);
+            }
+        }
+        return 0;
+    }
+
+    static int Lua_SceneSetEntityEmissive(lua_State* L) {
+        Entity self = GetBoundEntity(L);
+        const char* name = luaL_checkstring(L, 1);
+        float r = (float)luaL_checknumber(L, 2);
+        float g = (float)luaL_checknumber(L, 3);
+        float b = (float)luaL_checknumber(L, 4);
+        float intensity = (float)luaL_optnumber(L, 5, 1.0);
+        if (self) {
+            Entity target = self.GetScene()->FindEntityByName(name);
+            if (target && target.HasComponent<MeshComponent>()) {
+                auto& mc = target.GetComponent<MeshComponent>();
+                mc.EmissiveColor[0] = r; mc.EmissiveColor[1] = g; mc.EmissiveColor[2] = b;
+                mc.EmissiveIntensity = std::max(0.0f, intensity);
+            }
+        }
+        return 0;
+    }
+
+    static int Lua_SceneHasEntity(lua_State* L) {
+        Entity self = GetBoundEntity(L);
+        const char* name = luaL_checkstring(L, 1);
+        bool exists = false;
+        if (self && name) {
+            exists = (bool)self.GetScene()->FindEntityByName(name);
+        }
+        lua_pushboolean(L, exists);
+        return 1;
+    }
+
     static int Lua_SceneLoad(lua_State* L) {
         Entity self = GetBoundEntity(L);
         const char* path = luaL_checkstring(L, 1);
@@ -1239,6 +1284,9 @@ namespace Heron {
             {"GetEntityRotation", Lua_SceneGetEntityRot},
             {"SetEntityRotation", Lua_SceneSetEntityRot},
             {"SetEntityColor", Lua_SceneSetEntityColor},
+            {"SetEntityMaterial", Lua_SceneSetEntityMaterial},
+            {"SetEntityEmissive", Lua_SceneSetEntityEmissive},
+            {"HasEntity", Lua_SceneHasEntity},
             {"DistanceTo", Lua_SceneDistanceTo},
             {"SpawnPrefab", Lua_SceneSpawnPrefab},
             {"CreateEntity", Lua_SceneCreateEntity},

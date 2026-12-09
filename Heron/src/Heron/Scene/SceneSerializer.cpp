@@ -100,6 +100,12 @@ namespace Heron {
 				out << YAML::Key << "TexturePath" << YAML::Value << mc.TexturePath;
 			if (!mc.ModelPath.empty())
 				out << YAML::Key << "ModelPath" << YAML::Value << mc.ModelPath;
+			out << YAML::Key << "Metallic" << YAML::Value << mc.Metallic;
+			out << YAML::Key << "Roughness" << YAML::Value << mc.Roughness;
+			WRITE_VEC3(out, "EmissiveColor", mc.EmissiveColor);
+			out << YAML::Key << "EmissiveIntensity" << YAML::Value << mc.EmissiveIntensity;
+			out << YAML::Key << "CastShadows" << YAML::Value << mc.CastShadows;
+			out << YAML::Key << "DoubleSided" << YAML::Value << mc.DoubleSided;
 			out << YAML::EndMap;
 		}
 
@@ -109,6 +115,9 @@ namespace Heron {
 			auto& rb = entity.GetComponent<RigidBody3DComponent>();
 			out << YAML::Key << "Type" << YAML::Value << (int)rb.Type;
 			out << YAML::Key << "FixedRotation" << YAML::Value << rb.FixedRotation;
+			out << YAML::Key << "LinearDamping" << YAML::Value << rb.LinearDamping;
+			out << YAML::Key << "AngularDamping" << YAML::Value << rb.AngularDamping;
+			out << YAML::Key << "GravityScale" << YAML::Value << rb.GravityScale;
 			out << YAML::EndMap;
 		}
 
@@ -389,6 +398,21 @@ namespace Heron {
 						mc.TexturePath = meshComponent["TexturePath"].as<std::string>();
 					if (meshComponent["ModelPath"])
 						mc.ModelPath = meshComponent["ModelPath"].as<std::string>();
+					if (meshComponent["Metallic"])
+						mc.Metallic = meshComponent["Metallic"].as<float>();
+					if (meshComponent["Roughness"])
+						mc.Roughness = meshComponent["Roughness"].as<float>();
+					if (meshComponent["EmissiveColor"]) {
+						mc.EmissiveColor[0] = meshComponent["EmissiveColor"][0].as<float>();
+						mc.EmissiveColor[1] = meshComponent["EmissiveColor"][1].as<float>();
+						mc.EmissiveColor[2] = meshComponent["EmissiveColor"][2].as<float>();
+					}
+					if (meshComponent["EmissiveIntensity"])
+						mc.EmissiveIntensity = meshComponent["EmissiveIntensity"].as<float>();
+					if (meshComponent["CastShadows"])
+						mc.CastShadows = meshComponent["CastShadows"].as<bool>();
+					if (meshComponent["DoubleSided"])
+						mc.DoubleSided = meshComponent["DoubleSided"].as<bool>();
 				}
 
 				auto rigidBodyComponent = entity["RigidBody3DComponent"];
@@ -397,6 +421,12 @@ namespace Heron {
 					rb.Type = (b3BodyType)rigidBodyComponent["Type"].as<int>();
 					if (rigidBodyComponent["FixedRotation"])
 						rb.FixedRotation = rigidBodyComponent["FixedRotation"].as<bool>();
+					if (rigidBodyComponent["LinearDamping"])
+						rb.LinearDamping = rigidBodyComponent["LinearDamping"].as<float>();
+					if (rigidBodyComponent["AngularDamping"])
+						rb.AngularDamping = rigidBodyComponent["AngularDamping"].as<float>();
+					if (rigidBodyComponent["GravityScale"])
+						rb.GravityScale = rigidBodyComponent["GravityScale"].as<float>();
 				}
 
 				auto boxColliderComponent = entity["BoxCollider3DComponent"];

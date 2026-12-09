@@ -34,6 +34,7 @@ private slots:
     void OnTransformChanged();
     void OnTransformEditFinished();
     void OnFixedRotationChanged();
+    void OnRigidBodySettingsChanged();
     void OnAddRigidBodyComponent();
     void OnAddBoxColliderComponent();
     void OnAddSphereColliderComponent();
@@ -47,6 +48,8 @@ private slots:
     void OnMeshTextureClicked();
     void OnMeshTypeChanged(int index);
     void OnMeshModelClicked();
+    void OnMeshMaterialChanged();
+    void OnMeshEmissiveColorClicked();
     void OnAddLightComponent();
     void OnLightColorClicked();
     void OnLightIntensityChanged();
@@ -73,6 +76,9 @@ private:
     // RigidBody
     QGroupBox* m_RigidBodyGroup;
     QCheckBox* m_FixedRotationCB;
+    QLineEdit* m_LinearDampingEdit;
+    QLineEdit* m_AngularDampingEdit;
+    QLineEdit* m_GravityScaleEdit;
 
     // Collider
     QGroupBox* m_BoxColliderGroup;
@@ -109,6 +115,12 @@ private:
     QLabel* m_MeshTextureLabel;
     QPushButton* m_MeshModelBtn;
     QLabel* m_MeshModelLabel;
+    QLineEdit* m_MeshMetallicEdit;
+    QLineEdit* m_MeshRoughnessEdit;
+    QPushButton* m_MeshEmissiveColorBtn;
+    QLineEdit* m_MeshEmissiveIntensityEdit;
+    QCheckBox* m_MeshCastShadowsCB;
+    QCheckBox* m_MeshDoubleSidedCB;
 
     QLabel* m_EmptyStateLabel;
     QPushButton* m_AddComponentBtn;

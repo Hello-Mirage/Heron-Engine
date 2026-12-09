@@ -6,6 +6,8 @@
 #include <QFileInfo>
 #include <QTextStream>
 #include <QMessageBox>
+#include <QShortcut>
+#include <QKeySequence>
 #include <windows.h>
 
 #include <Heron/Core/Log.h>
@@ -125,6 +127,11 @@ int main(int argc, char* argv[])
     viewport->SetSceneState(ViewportWidget::SceneState::Play);
 
     window.show();
+    QShortcut* fsShortcut = new QShortcut(QKeySequence(Qt::Key_F11), &window);
+    QObject::connect(fsShortcut, &QShortcut::activated, &window, [&window]() {
+        if (window.isFullScreen()) window.showNormal();
+        else window.showFullScreen();
+    });
     int ret = app.exec();
 
     viewport->SetSceneState(ViewportWidget::SceneState::Edit);

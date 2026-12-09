@@ -48,6 +48,9 @@ namespace Heron {
 	struct RigidBody3DComponent {
 		b3BodyType Type = b3_staticBody;
 		bool FixedRotation = false;
+		float LinearDamping = 0.0f;
+		float AngularDamping = 0.05f;
+		float GravityScale = 1.0f;
 		b3BodyId RuntimeBody = b3_nullBodyId;
 
 		// Used to track if scripts/gizmos modified the transform this frame
@@ -63,6 +66,9 @@ namespace Heron {
 		bool IsTrigger = false;
 		float Friction = 0.5f;
 		float Restitution = 0.0f;
+		float LinearDamping = 0.0f;
+		float AngularDamping = 0.05f;
+		float GravityScale = 1.0f;
 		b3BodyId RuntimeBody = b3_nullBodyId;
 
 		BoxCollider3DComponent() = default;
@@ -74,6 +80,9 @@ namespace Heron {
 		bool IsTrigger = false;
 		float Friction = 0.5f;
 		float Restitution = 0.0f;
+		float LinearDamping = 0.0f;
+		float AngularDamping = 0.05f;
+		float GravityScale = 1.0f;
 		b3BodyId RuntimeBody = b3_nullBodyId;
 
 		SphereCollider3DComponent() = default;
@@ -86,6 +95,9 @@ namespace Heron {
 		bool IsTrigger = false;
 		float Friction = 0.5f;
 		float Restitution = 0.0f;
+		float LinearDamping = 0.0f;
+		float AngularDamping = 0.05f;
+		float GravityScale = 1.0f;
 		b3BodyId RuntimeBody = b3_nullBodyId;
 
 		CapsuleCollider3DComponent() = default;
@@ -176,6 +188,12 @@ namespace Heron {
 		Ref<class Texture2D> Texture;
 		std::string TexturePath = ""; // Keep track of path for UI
 		std::string ModelPath = "";   // Keep track of custom OBJ path
+		float Metallic = 0.0f;
+		float Roughness = 0.55f;
+		float EmissiveColor[3] = { 1.0f, 1.0f, 1.0f };
+		float EmissiveIntensity = 0.0f;
+		bool CastShadows = true;
+		bool DoubleSided = false;
 
 		MeshComponent() = default;
 		MeshComponent(const MeshComponent&) = default;

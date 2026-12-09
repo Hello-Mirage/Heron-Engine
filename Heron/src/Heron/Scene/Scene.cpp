@@ -396,7 +396,7 @@ namespace Heron {
 
 		// === Physics Step ===
 		if (deltaTime > 0.0f) {
-			auto makeBodyDef = [](b3BodyType type, const TransformComponent& transform, bool fixedRot) {
+			auto makeBodyDef = [](b3BodyType type, const TransformComponent& transform, const RigidBody3DComponent* rbComp, bool fixedRot) {
 				b3BodyDef bodyDef = b3DefaultBodyDef();
 				bodyDef.type = type;
 				bodyDef.position = { transform.Translation[0], transform.Translation[1], transform.Translation[2] };
@@ -404,6 +404,11 @@ namespace Heron {
 				rot = b3MulQuat(rot, b3MakeQuatFromAxisAngle({0, 1, 0}, transform.Rotation[1]));
 				rot = b3MulQuat(rot, b3MakeQuatFromAxisAngle({0, 0, 1}, transform.Rotation[2]));
 				bodyDef.rotation = rot;
+				if (rbComp) {
+					bodyDef.linearDamping = rbComp->LinearDamping;
+					bodyDef.angularDamping = rbComp->AngularDamping;
+					bodyDef.gravityScale = rbComp->GravityScale;
+				}
 				if (fixedRot) {
 					bodyDef.motionLocks.angularX = true;
 					bodyDef.motionLocks.angularY = true;
@@ -470,7 +475,7 @@ namespace Heron {
 				auto [rb, transform] = view.get<RigidBody3DComponent, TransformComponent>(e);
 
 				if (B3_IS_NULL(rb.RuntimeBody)) {
-					b3BodyDef bodyDef = makeBodyDef(rb.Type, transform, rb.FixedRotation);
+					b3BodyDef bodyDef = makeBodyDef(rb.Type, transform, &rb, rb.FixedRotation);
 					rb.RuntimeBody = b3CreateBody(m_PhysicsWorld, &bodyDef);
 					setBodyUserData(rb.RuntimeBody, e);
 					HRN_CORE_INFO("Physics Step: Created Body ID (index1={0}, world0={1}, gen={2})", rb.RuntimeBody.index1, rb.RuntimeBody.world0, rb.RuntimeBody.generation);
@@ -542,7 +547,7 @@ namespace Heron {
 					if (!B3_IS_NULL(cc.RuntimeBody)) existingBody = cc.RuntimeBody;
 				}
 				if (B3_IS_NULL(existingBody)) {
-					b3BodyDef bodyDef = makeBodyDef(b3_staticBody, transform, false);
+					b3BodyDef bodyDef = makeBodyDef(b3_staticBody, transform, nullptr, false);
 					b3BodyId staticBody = b3CreateBody(m_PhysicsWorld, &bodyDef);
 					setBodyUserData(staticBody, e);
 					attachCollidersToBody(e, staticBody, transform);
@@ -578,7 +583,7 @@ namespace Heron {
 
 				if (B3_IS_NULL(bodyToAttach)) {
 					if (B3_IS_NULL(terrain.RuntimeBody)) {
-						b3BodyDef bodyDef = makeBodyDef(b3_staticBody, transform, false);
+						b3BodyDef bodyDef = makeBodyDef(b3_staticBody, transform, nullptr, false);
 						terrain.RuntimeBody = b3CreateBody(m_PhysicsWorld, &bodyDef);
 						setBodyUserData(terrain.RuntimeBody, e);
 					}
