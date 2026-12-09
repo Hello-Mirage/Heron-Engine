@@ -8,7 +8,7 @@ Heron Engine is a versatile, lightweight 3D game engine and studio toolset built
 
 ### Project Hub & Standalone Export (`HeronLauncher` & `HeronRuntime`)
 - **Project Hub (`HeronLauncher.exe`):** Manage recent projects, open existing folders from disk (`project.heronproj`), scaffold new projects from built-in templates (`Off-Road Rally`, `3D Terrain`, `Physics Sandbox`, `Blank 3D Scene`), select startup scenes, and launch either `HeronEditor` or `HeronRuntime`.
-- **Standalone Runtime & Export (`HeronRuntime.exe`):** Export playable standalone builds (`File -> Export Standalone Game...` or `heron_export_game`) packaging the executable, runtime DLLs, Qt plugins, assets, `main.heron`, and `heron_game.cfg`.
+- **Standalone Runtime & Export (`HeronRuntime.exe`):** Export playable standalone builds (`File -> Export Standalone Game...` or `heron_export_game`) packaging the executable, runtime DLLs, Qt plugins, assets, `main.heron`, and `heron_game.cfg` (with `F11` fullscreen toggle).
 
 ### Studio Editor UI (`HeronEditor`)
 - **Dark Slate Studio Theme:** Styled Qt 6 interface (`EditorStyle`) with vector icons, Play/Stop transport controls (`F5` / `Shift+F5`), live `EDIT` / `PLAYING` state badge, `Scene` / `Game` viewport tabs, and status bar.
@@ -19,11 +19,11 @@ Heron Engine is a versatile, lightweight 3D game engine and studio toolset built
 - **Content Browser:** Asset tree and icon grid supporting drag-and-drop `.heron` scenes, `.prefab` spawning, and Lua script creation.
 
 ### Graphics, Physics, Audio & Scripting
-- **Rendering:** OpenGL / Vulkan abstraction (`RenderCommand`, `Shader`, `VertexArray`, `Texture`), directional shadow mapping, procedural primitives (`Cube`, `Plane`, `Cylinder`, `Sphere`), custom `.obj` loading (`tinyobjloader`) with alpha-cutout support, 4-layer splatmap terrain, instanced grass blades, additive/alpha particle emitters, and cubemap skyboxes.
-- **Physics:** Box3D (`RigidBody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, static terrain heightfields, trigger callbacks, and raycasting).
+- **Rendering:** OpenGL / Vulkan abstraction (`RenderCommand`, `Shader`, `VertexArray`, `Texture`), GGX/Schlick PBR-lite materials (`Metallic`, `Roughness`, `EmissiveColor`, `EmissiveIntensity`, `CastShadows`, `DoubleSided`), frustum culling, back-to-front alpha transparency sorting, stabilized texel-snapped directional shadow mapping, procedural primitives (`Cube`, `Plane`, `Cylinder`, `Sphere`), custom `.obj` loading (`tinyobjloader`) with alpha-cutout support, 4-layer splatmap terrain, instanced grass blades, additive/alpha particle emitters, and cubemap skyboxes.
+- **Physics & Simulation Loop:** Frame-rate independent `QElapsedTimer` delta-time loop driving Erin Catto's Box3D (`RigidBody3DComponent` with `LinearDamping`, `AngularDamping`, and `GravityScale`, plus `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, static terrain heightfields, trigger callbacks, and raycasting).
 - **Audio:** `miniaudio` (`AudioSystem`, `AudioComponent`) supporting multi-track playlists, spatial 3D audio, Play/Shuffle/Loop, and per-entity audio playback from scripts.
 - **Lua 5.4 & C++ Scripting:**
-  - Attach `.lua` scripts via `LuaScriptComponent` with `Transform`, `Physics`, `Input`, `Scene`, `Audio`, `Particles`, `UI`, `Game`, `Save`, `Time`, and `Log` APIs (`OnCreate`, `OnUpdate`, `OnCollisionEnter/Exit`, `OnTriggerEnter/Exit`).
+  - Attach `.lua` scripts via `LuaScriptComponent` with `Transform`, `Physics`, `Input`, `Scene` (including `SetEntityMaterial`, `SetEntityEmissive`, `HasEntity`), `Audio`, `Particles`, `UI`, `Game`, `Save`, `Time`, and `Log` APIs (`OnCreate`, `OnUpdate`, `OnCollisionEnter/Exit`, `OnTriggerEnter/Exit`).
   - Subclass `Heron::ScriptableEntity` in `GameProject` and register with `HERON_REGISTER_SCRIPT(...)`, then compile and hot-reload (`Ctrl+B` or **Compile**).
 - **Serialization & Prefabs:** Human-readable YAML `.heron` scenes and `.prefab` assets via `yaml-cpp` (`SceneSerializer`).
 
