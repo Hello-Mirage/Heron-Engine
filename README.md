@@ -27,10 +27,6 @@ Heron Engine is a versatile, lightweight 3D game engine and studio toolset built
   - Subclass `Heron::ScriptableEntity` in `GameProject` and register with `HERON_REGISTER_SCRIPT(...)`, then compile and hot-reload (`Ctrl+B` or **Compile**).
 - **Serialization & Prefabs:** Human-readable YAML `.heron` scenes and `.prefab` assets via `yaml-cpp` (`SceneSerializer`).
 
-### Showcase Scene (Off-Road Rally)
-- **Scene:** `assets/scenes/RallyGame.heron` (set as `defaultScene` in `project.heronproj`)
-- **Scripts:** `assets/scripts/car_controller.lua` (terrain-tilting vehicle physics, boost pads, lap/checkpoint tracking, persistent best lap/score via `Save`) and `assets/scripts/chase_camera.lua` (`[C]` toggles `CHASE` / `WIDE` / `HOOD` camera modes), plus `assets/scripts/proximity_audio.lua`.
-
 ### Antigravity AI / MCP Integration
 - **Live Editor Bridge (`HeronBridgeServer`):** Embedded HTTP+JSON server inside `HeronEditor` listening on `http://127.0.0.1:45123`.
 - **Stdio MCP Server (`tools/heron-mcp-server.mjs`):** Zero-dependency Node.js MCP server exposing 19 tools so an agent can inspect and edit scenes, manage prefabs, compile scripts, control Play/Stop/View mode, and export standalone games.
@@ -127,7 +123,6 @@ Start-Process -FilePath "D:\Heron-Engine\build-mingw\HeronEditor\HeronEditor.exe
 - `HeronRuntime/` - Standalone runtime player (`HeronRuntime.exe`) for shipped builds and direct scene playback.
 - `GameProject/` - Hot-reloadable C++ gameplay project (`GameProject.dll`).
 - `sandbox/` - Standalone C++ sandbox test application.
-- `assets/` - Off-Road Rally showcase scene (`RallyGame.heron`), Lua gameplay scripts, textures, and audio.
 - `tools/` - `heron-mcp-server.mjs` and `mcp_config.example.json`.
 
 ---
